@@ -1,0 +1,8 @@
+{
+  "name": "swinglab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/analysis.test.mjs"
+  }
+}

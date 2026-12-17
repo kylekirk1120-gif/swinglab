@@ -1,21 +1,33 @@
 // Offline support: keep the app's own files cached so SwingLab opens at the range with no signal.
-// Bump VERSION whenever any file below changes, so phones pick up the new copy.
-const VERSION = 'swinglab-v1';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+// Bump VERSION whenever an app file changes, so phones pick up the new copy.
+// The body-tracking engine is big (~25 MB) and rarely changes, so it lives in its own cache: bump ENGINE only when it changes.
+const VERSION = 'swinglab-v3';
+const ENGINE = 'swinglab-engine-v1';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
+  './js/pose.js', './js/swing-analysis.js'];
+const ENGINE_FILES = ['./vendor/mediapipe/vision_bundle.mjs', './vendor/mediapipe/wasm/vision_wasm_internal.js',
+  './vendor/mediapipe/wasm/vision_wasm_internal.wasm', './models/pose_landmarker_full.task'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    await (await caches.open(VERSION)).addAll(FILES);
+    // Fetch the engine in the background; a failure here must not block the app from installing.
+    const ec = await caches.open(ENGINE);
+    for (const f of ENGINE_FILES) if (!(await ec.match(f))) ec.add(f).catch(() => {});
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== ENGINE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (req.mode === 'navigate') {
     // Page: try the network first so updates arrive, fall back to the cached copy offline.
     e.respondWith(fetch(req).then(res => {
@@ -25,5 +37,9 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match('./index.html')));
     return;
   }
-  e.respondWith(caches.match(req).then(hit => hit || fetch(req)));
+  const isEngine = /\/(vendor|models)\//.test(url.pathname);
+  e.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req).then(res => {
+    if (res.ok && isEngine) { const copy = res.clone(); caches.open(ENGINE).then(c => c.put(req, copy)); }
+    return res;
+  })));
 });

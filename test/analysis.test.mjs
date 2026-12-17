@@ -1,0 +1,127 @@
+// Run: node test/analysis.test.mjs
+import assert from 'node:assert/strict';
+import { analyzeFrames } from '../js/swing-analysis.js';
+import { makeSwing } from './synth.mjs';
+
+let pass = 0, fail = 0;
+function test(name, fn) {
+  try { fn(); pass++; console.log('  ok  ', name); }
+  catch (e) { fail++; console.log('  FAIL', name, '\n       ', e.message); }
+}
+const run = (opts, view = 'auto') => { const s = makeSwing(opts); return { s, a: analyzeFrames(s.frames, s.W, s.H, view) }; };
+const metric = (a, id) => a.metrics.find(m => m.id === id);
+const near = (got, want, tol, what) => assert.ok(Math.abs(got - want) <= tol, `${what}: got ${got.toFixed(3)}, want ${want} ±${tol}`);
+
+console.log('Face-on');
+test('clean swing: positions found at the right times', () => {
+  const { s, a } = run({});
+  assert.equal(a.error, undefined, a.error);
+  near(a.phases.top, s.truth.top, 0.05, 'top');
+  near(a.phases.impact, s.truth.impact, 0.04, 'impact');
+  near(a.phases.address, s.truth.address, 0.12, 'address');
+  assert.ok(a.phases.takeaway > a.phases.address && a.phases.takeaway < a.phases.top, 'takeaway between address and top');
+  assert.ok(a.phases.downswing > a.phases.top && a.phases.downswing < a.phases.impact, 'downswing between top and impact');
+  assert.ok(a.phases.finish > a.phases.impact, 'finish after impact');
+});
+test('clean swing: detected as face-on', () => assert.equal(run({}).a.view, 'faceon'));
+test('clean swing: tempo about 3:1 and graded good', () => {
+  const m = metric(run({}).a, 'tempo'); near(m.value, 3, 0.45, 'tempo'); assert.equal(m.status, 'good');
+});
+test('clean swing: no issues flagged', () => {
+  const { a } = run({}); assert.deepEqual(a.issues.map(i => i.id), [], JSON.stringify(a.metrics.map(m => [m.id, m.display, m.status])));
+});
+test('quick backswing → tempo issue', () => {
+  const { a } = run({ back: 0.5, down: 0.3 }); assert.equal(a.issues[0]?.id, 'tempoQuick');
+});
+test('sway → main issue is sway', () => {
+  const { a } = run({ faults: { sway: -90 } }); assert.equal(a.issues[0]?.id, 'sway'); assert.equal(metric(a, 'sway').status, 'bad');
+});
+test('hanging back → hangBack flagged', () => {
+  const { a } = run({ faults: { hipImpact: -15 } }); assert.ok(a.issues.some(i => i.id === 'hangBack'), a.issues.map(i => i.id).join());
+});
+test('hip slide → slide flagged', () => {
+  const { a } = run({ faults: { hipImpact: 100 } }); assert.ok(a.issues.some(i => i.id === 'slide'), a.issues.map(i => i.id).join());
+});
+test('head ahead at impact → headAhead flagged', () => {
+  const { a } = run({ faults: { headImpact: 40 } }); assert.ok(a.issues.some(i => i.id === 'headAhead'));
+});
+test('bent lead arm at top → bentLeadArm flagged', () => {
+  const { a } = run({ faults: { leadBendTop: 95 } });
+  assert.ok(a.issues.some(i => i.id === 'bentLeadArm'), `lead arm ${metric(a, 'leadArmTop').display}`);
+});
+test('chicken wing → flagged', () => {
+  const { a } = run({ faults: { wing: 75 } });
+  assert.ok(a.issues.some(i => i.id === 'chickenWing'), `through ${metric(a, 'leadArmThrough')?.display}`);
+});
+test('left-handed golfer: clean swing still clean, sway still caught', () => {
+  assert.deepEqual(run({ lefty: true }).a.issues.map(i => i.id), []);
+  assert.equal(run({ lefty: true, faults: { sway: -90 } }).a.issues[0]?.id, 'sway');
+});
+test('30 fps video still finds positions', () => {
+  const { s, a } = run({ fps: 30 }); near(a.phases.impact, s.truth.impact, 0.05, 'impact'); near(a.phases.top, s.truth.top, 0.07, 'top');
+});
+test('noisy tracking (±5px) still clean', () => {
+  const { a } = run({ noise: 5, seed: 7 }); assert.deepEqual(a.issues.filter(i => i.severity === 2).map(i => i.id), []);
+});
+
+console.log('Down the line');
+test('clean swing: detected as down-the-line, positions found', () => {
+  const { s, a } = run({ view: 'dtl' });
+  assert.equal(a.view, 'dtl');
+  near(a.phases.top, s.truth.top, 0.05, 'top'); near(a.phases.impact, s.truth.impact, 0.04, 'impact');
+});
+test('clean swing: no issues', () => {
+  const { a } = run({ view: 'dtl' }); assert.deepEqual(a.issues.map(i => i.id), [], JSON.stringify(a.metrics.map(m => [m.id, m.display, m.status])));
+});
+test('early extension → main issue', () => {
+  const { a } = run({ view: 'dtl', faults: { earlyExt: 45 } }); assert.equal(a.issues[0]?.id, 'earlyExt');
+});
+test('standing up → posture flagged', () => {
+  const { a } = run({ view: 'dtl', faults: { standUp: 45 } });
+  assert.ok(a.issues.some(i => i.id === 'standUp'), JSON.stringify(a.metrics.map(m => [m.id, m.display])));
+});
+test('left-handed DTL: early extension still caught', () => {
+  const { a } = run({ view: 'dtl', lefty: true, faults: { earlyExt: 45 } }); assert.equal(a.issues[0]?.id, 'earlyExt');
+});
+
+console.log('Edge cases');
+test('arms dropped fast after the finish are not mistaken for the downswing', () => {
+  for (const view of ['faceon', 'dtl']) {
+    const { s, a } = run({ view, dropArms: true });
+    assert.equal(a.error, undefined, a.error);
+    near(a.phases.impact, s.truth.impact, 0.04, `${view} impact`); near(a.phases.top, s.truth.top, 0.05, `${view} top`);
+  }
+});
+test('two swings in one clip → analyzes one full swing', () => {
+  const a1 = makeSwing({ dropArms: true }), a2 = makeSwing({ seed: 3 });
+  const off = a1.frames[a1.frames.length - 1].t + 1 / 60;
+  const frames = [...a1.frames, ...a2.frames.map(f => ({ t: f.t + off, lm: f.lm }))];
+  const a = analyzeFrames(frames, 1000, 1000);
+  assert.equal(a.error, undefined, a.error);
+  const ok = [a1.truth.impact, a2.truth.impact + off].some(t => Math.abs(a.phases.impact - t) < 0.05);
+  assert.ok(ok, `impact ${a.phases.impact}`);
+  assert.ok(a.phases.top < a.phases.impact && a.phases.address < a.phases.top);
+});
+test('no full swing (hands stay low) → clear error', () => {
+  const s = makeSwing({}); for (const f of s.frames) { f.lm[15][1] = Math.max(f.lm[15][1], 0.6); f.lm[16][1] = Math.max(f.lm[16][1], 0.6); }
+  const a = analyzeFrames(s.frames, s.W, s.H); assert.ok(a.error, 'expected an error');
+});
+test('hands lost by the tracker (stuck at chest height) → clear error instead of wrong numbers', () => {
+  const s = makeSwing({ view: 'dtl' }); const r = (k => () => (k = (k * 9301 + 49297) % 233280) / 233280)(5);
+  for (const f of s.frames) for (const w of [15, 16]) f.lm[w] = [0.55 + r() * 0.05, 0.33 + r() * 0.06, 0.4];
+  const a = analyzeFrames(s.frames, s.W, s.H); assert.ok(a.error, `expected an error, got ${JSON.stringify(a.phases)}`);
+});
+test('one wrist hidden (low confidence, wrong spot) → uses the visible wrist', () => {
+  const s = makeSwing({}); for (const f of s.frames) f.lm[15] = [0.5, 0.3, 0.05];
+  const a = analyzeFrames(s.frames, s.W, s.H); assert.equal(a.error, undefined, a.error);
+  near(a.phases.impact, s.truth.impact, 0.04, 'impact'); near(a.phases.top, s.truth.top, 0.05, 'top');
+});
+test('too few frames → clear error', () => {
+  const s = makeSwing({}); assert.ok(analyzeFrames(s.frames.slice(0, 5), s.W, s.H).error);
+});
+test('view override recomputes measurements for that view', () => {
+  const { a } = run({}, 'dtl'); assert.equal(a.view, 'dtl'); assert.ok(metric(a, 'earlyExt'));
+});
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

@@ -87,10 +87,22 @@ export function detectPhases(S) {
     }
     return false;
   };
-  const strong = peaks.filter(i => vy[i] > 0.4 * vy[peaks[0]]);
-  let iDown = strong.find(followedThrough) ?? peaks[0];
-  if (iDown == null || vy[iDown] <= 0) return { error: 'No downswing found.' };
+  if (!peaks.length) return { error: 'No downswing found.' };
+  // Try the fastest drops that lead into a follow-through first; keep the first that makes a complete, sane swing.
+  // (A fast arm-drop after the finish, or a waggle, fails the checks and is skipped.)
+  const strong = peaks.filter(i => vy[i] > 0.25 * vy[peaks[0]]);
+  const cands = [...strong.filter(followedThrough), ...strong.filter(i => !followedThrough(i))];
+  let firstErr = null;
+  for (const iDown of cands) {
+    const r = phasesFrom(S, iDown, speed, maxSp);
+    if (!r.error) return r;
+    firstErr = firstErr || r;
+  }
+  return firstErr;
+}
 
+function phasesFrom(S, iDown, speed, maxSp) {
+  const { n, t, hands, hip, L } = S;
   // Top: walk back from the downswing to the highest hand position.
   let top = iDown, minY = hands[iDown][1];
   for (let i = iDown; i >= 0; i--) {
@@ -101,7 +113,9 @@ export function detectPhases(S) {
     return { error: 'No full swing found: the hands never got above the chest. (Chips and putts are not analyzed.)' };
 
   // Address: before the top, the last moment the hands were low and still.
-  let yLow = -Infinity; for (let i = 0; i <= top; i++) yLow = Math.max(yLow, hands[i][1]);
+  // "Low" is judged against the ~2 s before the top only, so walking into frame or bending to tee up a ball
+  // earlier in the clip doesn't count as the address.
+  let yLow = -Infinity; for (let i = 0; i <= top; i++) if (t[top] - t[i] <= 2) yLow = Math.max(yLow, hands[i][1]);
   const lowEnough = y => y >= minY + 0.9 * (yLow - minY);
   let address = -1;
   for (let i = top - 1; i >= 0; i--) if (speed[i] < 0.12 * maxSp && lowEnough(hands[i][1])) { address = i; break; }
@@ -151,11 +165,92 @@ function grade(v, good, warn) { return v <= good ? 'good' : v <= warn ? 'warn' :
 const pct = v => `${Math.round(v * 100)}%`;
 const fmtDeg = v => `${Math.round(v)}°`;
 
-/** Measurements for a swing. Returns [{id,label,value,display,status,target,phase,fault}] */
-export function computeMetrics(S, ph, view) {
+// Good range (lo..hi, null = open-ended) and unit for each swing measurement; used by the progress charts.
+const META = {
+  tempo: { lo: 2.4, hi: 3.6, unit: 'ratio' }, sway: { lo: null, hi: 0, unit: 'pct' }, headTop: { lo: null, hi: 0.18, unit: 'pct' },
+  hipShift: { lo: 0.05, hi: 0.32, unit: 'pct' }, headImpact: { lo: null, hi: 0.06, unit: 'pct' },
+  leadArmTop: { lo: 120, hi: null, unit: 'deg' }, leadArmThrough: { lo: 150, hi: null, unit: 'deg' }, finish: { lo: null, hi: 0.25, unit: 'pct' },
+  earlyExt: { lo: null, hi: 0.07, unit: 'pct' }, posture: { lo: null, hi: 5, unit: 'deg' }, postureTop: { lo: null, hi: 6, unit: 'deg' },
+  headHeight: { lo: -0.06, hi: 0.08, unit: 'pct' }, headToBall: { lo: null, hi: 0.08, unit: 'pct' }
+};
+
+/** Which way the golfer swings, from the hands' path: at the top they are on the trail side. */
+export function directions(S, idx) {
+  const trailDir = Math.sign(S.hands[idx.top][0] - S.hands[idx.address][0]) || -1;
+  const ballDir = Math.sign(S.hands[idx.address][0] - S.hip[idx.address][0]) || 1;
+  // Right-handed golfers' hands go to screen-left at the top in both standard camera views.
+  return { trailDir, tgt: -trailDir, ballDir, handed: trailDir < 0 ? 'right' : 'left' };
+}
+
+function clubKind(club) {
+  const c = (club || '').toLowerCase();
+  if (!c) return 'any';
+  if (/driver|wood|hybrid/.test(c)) return 'long';
+  if (/^(pw|gw|sw|lw)$|wedge/.test(c)) return 'wedge';
+  if (c === 'putter') return 'putt';
+  return 'iron';
+}
+const inBand = (v, lo, hi, wlo, whi) => v >= lo && v <= hi ? 'good' : v >= wlo && v <= whi ? 'warn' : 'bad';
+
+/** Measurements for a swing. Returns [{id,label,value,display,status,target,phase,fault,group,lo,hi,unit}] */
+export function computeMetrics(S, ph, view, opts = {}) {
   const { P, t, hands, hip, head, L } = S;
   const i = ph.idx, out = [];
-  const add = (o) => out.push(o);
+  const add = (o) => out.push({ group: 'swing', ...(META[o.id] || {}), ...o });
+  const D = directions(S, i);
+  const kind = clubKind(opts.club), clubTxt = opts.club ? ` for ${opts.club}` : '';
+  const atAddress = fn => median([i.address - 2, i.address - 1, i.address].filter(j => j >= 0).map(fn));
+  const bendAt = j => deg(Math.atan2((S.sh[j][0] - hip[j][0]) * D.ballDir, hip[j][1] - S.sh[j][1]));
+
+  // ---- Setup (address): the most reliable numbers video can give, since nothing is moving yet. ----
+  if (view === 'faceon') {
+    const shW = atAddress(j => Math.abs(P[j][LM.lSh][0] - P[j][LM.rSh][0])) || 1;
+    const stW = atAddress(j => Math.abs(P[j][LM.lAnk][0] - P[j][LM.rAnk][0]));
+    const ratio = stW / shW;
+    const R = { long: [1.1, 1.8], iron: [0.9, 1.6], wedge: [0.75, 1.4] }[kind] || [0.85, 1.7];
+    const st = inBand(ratio, R[0], R[1], R[0] - 0.15, R[1] + 0.25);
+    add({ id: 'stance', group: 'setup', label: 'Stance width', value: ratio, display: `${ratio.toFixed(2)} × shoulder width`,
+      status: st, target: `${R[0]}–${R[1]} × shoulders${clubTxt}`, phase: 'address',
+      fault: st === 'good' ? null : ratio < R[0] ? 'stanceNarrow' : 'stanceWide', lo: R[0], hi: R[1], unit: 'x' });
+
+    const tilt = atAddress(j => deg(Math.atan2((S.sh[j][0] - hip[j][0]) * D.trailDir, hip[j][1] - S.sh[j][1])));
+    const T = { long: [3, 18], iron: [-3, 12], wedge: [-5, 10] }[kind] || [-3, 15];
+    const ts = inBand(tilt, T[0], T[1], T[0] - 5, T[1] + 7);
+    add({ id: 'setupTilt', group: 'setup', label: 'Upper-body tilt at address', value: tilt,
+      display: Math.abs(tilt) < 1 ? 'level' : `${Math.round(Math.abs(tilt))}° ${tilt > 0 ? 'away from' : 'toward'} target`,
+      status: ts, target: `${T[0] < 0 ? `${-T[0]}° toward` : `${T[0]}° away`} to ${T[1]}° away from target${clubTxt}`, phase: 'address',
+      fault: ts === 'good' ? null : tilt < T[0] ? 'tiltToward' : 'tiltAway', lo: T[0], hi: T[1], unit: 'deg' });
+
+    const pos = atAddress(j => {
+      const ax = [P[j][LM.lAnk][0], P[j][LM.rAnk][0]];
+      const trailAnk = D.trailDir > 0 ? Math.max(...ax) : Math.min(...ax);
+      return (hip[j][0] - trailAnk) * D.tgt / Math.max(1, Math.abs(ax[0] - ax[1]));
+    });
+    const cs = inBand(pos, 0.38, 0.62, 0.3, 0.7);
+    add({ id: 'setupCenter', group: 'setup', label: 'Hips over the feet at address', value: pos,
+      display: Math.abs(pos - 0.5) < 0.04 ? 'centred' : `${pct(Math.abs(pos - 0.5))} of stance ${pos > 0.5 ? 'toward' : 'away from'} target`,
+      status: cs, target: 'roughly centred', phase: 'address',
+      fault: cs === 'good' ? null : pos > 0.5 ? 'weightForward' : 'weightBack', lo: 0.38, hi: 0.62, unit: 'pos' });
+  } else {
+    const b = atAddress(bendAt);
+    const bs = inBand(b, 22, 48, 16, 55);
+    add({ id: 'setupBend', group: 'setup', label: 'Forward bend at address', value: b, display: fmtDeg(b),
+      status: bs, target: '22–48° from vertical', phase: 'address', fault: bs === 'good' ? null : b < 22 ? 'tooUpright' : 'tooBent',
+      lo: 22, hi: 48, unit: 'deg' });
+
+    const knee = atAddress(j => (jointAngle(P[j][LM.lHip], P[j][LM.lKnee], P[j][LM.lAnk]) + jointAngle(P[j][LM.rHip], P[j][LM.rKnee], P[j][LM.rAnk])) / 2);
+    const ks = inBand(knee, 140, 165, 128, 172);
+    add({ id: 'setupKnee', group: 'setup', label: 'Knee angle at address', value: knee, display: fmtDeg(knee),
+      status: ks, target: '140–165° (soft flex)', phase: 'address', fault: ks === 'good' ? null : knee > 165 ? 'kneesStraight' : 'kneesSquat',
+      lo: 140, hi: 165, unit: 'deg' });
+
+    const reach = atAddress(j => (hands[j][0] - S.sh[j][0]) * D.ballDir / L);
+    const rs = inBand(reach, -0.05, 0.32, -0.12, 0.45);
+    add({ id: 'setupReach', group: 'setup', label: 'Hands vs shoulders at address', value: reach,
+      display: Math.abs(reach) < 0.03 ? 'under the shoulders' : `${pct(Math.abs(reach))} of torso ${reach > 0 ? 'out in front' : 'inside'}`,
+      status: rs, target: 'hanging under or just in front of the shoulders', phase: 'address',
+      fault: rs === 'good' ? null : reach > 0.32 ? 'reaching' : 'crowded', lo: -0.05, hi: 0.32, unit: 'pct' });
+  }
 
   const back = t[i.top] - t[i.address], down = t[i.impact] - t[i.top];
   if (down > 0 && back > 0) {
@@ -227,7 +322,7 @@ export function computeMetrics(S, ph, view) {
     const fin = (P[i.address][lead.ank][0] - hip[i.finish][0]) * tgt / stance;
     const fs = grade(fin, 0.25, 0.45);
     add({ id: 'finish', label: 'Hips over lead foot at finish', value: fin,
-      display: fin <= 0 ? 'over the lead foot' : `${pct(fin)} of stance short`, status: fs,
+      display: fin <= 0.02 ? 'over the lead foot' : `${pct(fin)} of stance short`, status: fs,
       target: 'within 25% of stance', phase: 'finish', fault: fs === 'good' ? null : 'finishBack' });
   } else {
     const ballDir = Math.sign(hands[i.address][0] - hip[i.address][0]) || 1;
@@ -272,6 +367,68 @@ export function computeMetrics(S, ph, view) {
 
 // Coaching text. Priority: lower number = fix first (body pivot and posture before arms and tempo).
 export const FAULTS = {
+  // --- setup ---
+  stanceNarrow: { p: 1.5, title: 'Stance too narrow',
+    what: 'Your feet are close together for this club.',
+    why: 'A narrow base makes it hard to stay balanced and turn — you tend to sway or spin out.',
+    fix: 'Widen your stance so the insides of your feet are about shoulder width (a bit wider with driver).',
+    drill: 'Lay a club across your toe line at address and check the gap against your shoulders in a mirror before each shot.' },
+  stanceWide: { p: 1.5, title: 'Stance too wide',
+    what: 'Your feet are very far apart for this club.',
+    why: 'Too wide a stance restricts your hip turn, so the arms take over the swing.',
+    fix: 'Bring your feet in until they are roughly under your shoulders (slightly wider for driver, narrower for wedges).',
+    drill: 'Hit a few shots with your feet together, then widen only as much as you need to stay balanced.' },
+  tiltToward: { p: 1.5, title: 'Leaning toward the target at address',
+    what: 'Your upper body tilts toward the target at setup.',
+    why: 'It sets up a steep, downward attack and a reverse pivot — fine for a short wedge, costly with longer clubs.',
+    fix: 'Lower your trail shoulder slightly so your spine tilts a little away from the target (more with driver).',
+    drill: 'At address, slide your trail hand down your trail thigh an inch before gripping — it tilts you correctly.' },
+  tiltAway: { p: 1.5, title: 'Too much tilt away at address',
+    what: 'Your upper body leans well away from the target at setup.',
+    why: 'Too much tilt puts weight on the back foot and leads to hanging back and fat shots.',
+    fix: 'Stack your chest closer to over your belt buckle; only a slight tilt away from the target.',
+    drill: 'Hold a club down the middle of your chest in a mirror at address — it should lean just slightly away from the target.' },
+  weightForward: { p: 1.6, title: 'Weight set too far forward',
+    what: 'Your hips sit toward your lead foot at address.',
+    why: 'It encourages a reverse pivot — weight moving back as you swing through.',
+    fix: 'Start with your hips centred between your feet (slightly back for driver).',
+    drill: 'Rock gently between your feet at address and settle in the middle before every swing.' },
+  weightBack: { p: 1.6, title: 'Weight set too far back',
+    what: 'Your hips sit toward your trail foot at address.',
+    why: 'Starting back makes it hard to get forward by impact — fat and thin shots.',
+    fix: 'Centre your hips between your feet at setup.',
+    drill: 'Rock gently between your feet at address and settle in the middle before every swing.' },
+  tooUpright: { p: 1.5, title: 'Standing too upright',
+    what: 'You don\'t bend forward enough from the hips at address.',
+    why: 'An upright posture flattens the swing and makes it hard to turn on plane — thin shots and pulls.',
+    fix: 'Hinge forward from the hips (push your backside back), keeping your back straight, until your arms hang freely.',
+    drill: 'Hold a club against your back (head, upper back, tailbone touching) and hinge forward until your chest is over the ball.' },
+  tooBent: { p: 1.5, title: 'Bent over too much',
+    what: 'You bend forward a lot at address.',
+    why: 'Too much bend makes the swing steep and hard to turn through — you\'ll tend to stand up during the swing.',
+    fix: 'Stand a little taller: hinge from the hips only until your arms hang straight down.',
+    drill: 'Set up, let go of the club with your trail hand and let the arm hang — adjust your bend until it hangs just inside your grip.' },
+  kneesStraight: { p: 1.6, title: 'Knees too straight',
+    what: 'Your knees are nearly locked at address.',
+    why: 'Stiff legs block your hip turn and balance.',
+    fix: 'Add a soft, athletic flex — like you\'re about to catch a ball.',
+    drill: 'Do a small hop and land in your setup — that\'s about the right knee flex.' },
+  kneesSquat: { p: 1.6, title: 'Too much knee bend',
+    what: 'You squat a lot at address.',
+    why: 'Squatting lowers you, and you\'ll often stand up during the swing to make room.',
+    fix: 'Stand taller and bend more from the hips, with only a soft knee flex.',
+    drill: 'Do a small hop and land in your setup — that\'s about the right knee flex.' },
+  reaching: { p: 1.6, title: 'Reaching for the ball',
+    what: 'Your hands are well out in front of your shoulders at address.',
+    why: 'Reaching pulls you onto your toes and makes the swing flat and handsy.',
+    fix: 'Let your arms hang naturally under your shoulders, then move closer to the ball.',
+    drill: 'Set up, let both arms hang limp, then grip the club where they hang — adjust your distance to the ball, not your arms.' },
+  crowded: { p: 1.6, title: 'Standing too close',
+    what: 'Your hands are tucked in close to your body at address.',
+    why: 'There is no room for the arms to swing — heel strikes and shanks.',
+    fix: 'Back up slightly so your hands hang just in front of your shoulders.',
+    drill: 'Check you can fit about a hand-width between the butt of the club and your thighs at address.' },
+  // --- swing ---
   earlyExt: { p: 1, title: 'Early extension',
     what: 'Your hips move toward the ball in the downswing.',
     why: 'It crowds your arms, so the club gets stuck behind you or you flip your hands. Common results: blocks, hooks, thin and heel strikes.',
@@ -364,14 +521,15 @@ export function diagnose(metrics) {
   return issues;
 }
 
-/** Full analysis from frames. view: 'auto' | 'faceon' | 'dtl'. */
-export function analyzeFrames(frames, W, H, view = 'auto') {
+/** Full analysis from frames. view: 'auto' | 'faceon' | 'dtl'. opts: { club } */
+export function analyzeFrames(frames, W, H, view = 'auto', opts = {}) {
   const S = prepare(frames, W, H);
   const ph = detectPhases(S);
   if (ph.error) return { error: ph.error };
   const v = detectView(S, ph.idx.address);
   const useView = view === 'auto' ? v.view : view;
-  const metrics = computeMetrics(S, ph, useView);
+  const metrics = computeMetrics(S, ph, useView, opts);
+  const handed = directions(S, ph.idx).handed;
   const warnings = [];
   const visAt = k => { const vv = S.vis[ph.idx[k]]; return Math.min(vv[LM.lWr], vv[LM.rWr], vv[LM.lHip], vv[LM.rHip]); };
   if (visAt('impact') < 0.5) warnings.push('Body tracking was unsure around impact (often motion blur). Filming in slow motion gives better results.');
@@ -379,7 +537,178 @@ export function analyzeFrames(frames, W, H, view = 'auto') {
   const span = S.t[ph.idx.impact] - S.t[ph.idx.top];
   const dts = []; for (let k = ph.idx.top + 1; k <= ph.idx.impact; k++) dts.push(S.t[k] - S.t[k - 1]);
   if (dts.length < 4) warnings.push('Few frames were captured in the downswing; impact timing is approximate. Slow-motion video helps.');
-  return { view: useView, autoView: v.view, viewRatio: v.ratio, phases: ph.times, idx: ph.idx, metrics, issues: diagnose(metrics), warnings, downswingSpan: span };
+  return { view: useView, autoView: v.view, viewRatio: v.ratio, handed, club: opts.club || '', phases: ph.times, idx: ph.idx, metrics, issues: diagnose(metrics), warnings, downswingSpan: span };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Comparing with a model (pro) swing
+// ---------------------------------------------------------------------------------------------
+const SIDES = { right: { sh: 11, el: 13, wr: 15, hip: 23, kn: 25, an: 27 }, left: { sh: 12, el: 14, wr: 16, hip: 24, kn: 26, an: 28 } };
+
+/** Body angles at frame k, named from the golfer's own lead/trail side so lefties and righties compare directly. */
+export function bodyAngles(S, k, handed, view, D) {
+  const p = S.P[k];
+  const lead = handed === 'right' ? SIDES.right : SIDES.left, trail = handed === 'right' ? SIDES.left : SIDES.right;
+  const sh = S.sh[k], hp = S.hip[k];
+  const out = [
+    { id: 'leadArm', label: 'lead arm', v: jointAngle(p[lead.sh], p[lead.el], p[lead.wr]), j: [lead.el, lead.wr], tol: 15, more: 'straighter', less: 'more bent' },
+    { id: 'trailArm', label: 'trail arm', v: jointAngle(p[trail.sh], p[trail.el], p[trail.wr]), j: [trail.el, trail.wr], tol: 15, more: 'straighter', less: 'more bent' },
+    { id: 'leadKnee', label: 'lead knee', v: jointAngle(p[lead.hip], p[lead.kn], p[lead.an]), j: [lead.kn, lead.an], tol: 12, more: 'straighter', less: 'more flexed' },
+    { id: 'trailKnee', label: 'trail knee', v: jointAngle(p[trail.hip], p[trail.kn], p[trail.an]), j: [trail.kn, trail.an], tol: 12, more: 'straighter', less: 'more flexed' },
+    { id: 'handHeight', label: 'hand height', unit: '%', v: (sh[1] - S.hands[k][1]) / S.L * 100, tol: 20,
+      more: 'higher', less: 'lower' }
+  ];
+  if (view === 'dtl') {
+    out.push({ id: 'bend', label: 'forward bend', v: deg(Math.atan2((sh[0] - hp[0]) * D.ballDir, hp[1] - sh[1])), tol: 6, more: 'more bent over', less: 'more upright' });
+  } else {
+    out.push({ id: 'tilt', label: 'upper-body tilt (away from target)', v: deg(Math.atan2((sh[0] - hp[0]) * D.trailDir, hp[1] - sh[1])), tol: 6, more: 'tilted further back', less: 'more toward the target' });
+    const line = (a, b) => deg(Math.atan2(p[b][1] - p[a][1], Math.abs(p[b][0] - p[a][0]) || 1e-6));
+    out.push({ id: 'shoulders', label: 'shoulder line', v: line(lead.sh, trail.sh), tol: 8, more: 'steeper (trail shoulder lower)', less: 'flatter (trail shoulder higher)' });
+    out.push({ id: 'hips', label: 'hip line', v: line(lead.hip, trail.hip), tol: 6, more: 'steeper (trail hip lower)', less: 'flatter (trail hip higher)' });
+  }
+  return out;
+}
+
+// Elbow angles blur during the fast part of the swing and with the arms folded at the finish, so arms are only
+// compared where they can be measured well.
+const ARM_PHASES = new Set(['address', 'takeaway', 'top']);
+/** Body angles around frame k: median of k±2 (tracking jitter), with the tracker's lowest confidence per item. */
+function steadyAngles(S, k, handed, view, D) {
+  const ks = [k - 2, k - 1, k, k + 1, k + 2].filter(j => j >= 0 && j < S.n);
+  const sets = ks.map(j => bodyAngles(S, j, handed, view, D));
+  return sets[0].map((it, n) => ({ ...it, v: median(sets.map(x => x[n].v)),
+    conf: it.j ? Math.min(...ks.flatMap(j => it.j.map(q => S.vis[j][q]))) : 1 }));
+}
+function nearestIdx(S, t) { let b = 0; for (let i = 1; i < S.n; i++) if (Math.abs(S.t[i] - t) < Math.abs(S.t[b] - t)) b = i; return b; }
+
+/** Compare a swing with a model swing (both analyses from analyzeFrames + frames/W/H). */
+export function compareSwings(you, model) {
+  const SU = prepare(you.frames, you.W, you.H), SM = prepare(model.frames, model.W, model.H);
+  const view = you.view;
+  const iu = { address: nearestIdx(SU, you.phases.address), top: nearestIdx(SU, you.phases.top) };
+  const im = { address: nearestIdx(SM, model.phases.address), top: nearestIdx(SM, model.phases.top) };
+  const DU = directions(SU, iu), DM = directions(SM, im);
+  const rows = PHASES.map(ph => {
+    const au = steadyAngles(SU, nearestIdx(SU, you.phases[ph.id]), you.handed, view, DU);
+    const am = steadyAngles(SM, nearestIdx(SM, model.phases[ph.id]), model.handed, view, DM);
+    const items = au.map((x, j) => ({ ...x, you: x.v, model: am[j].v, diff: x.v - am[j].v }))
+      .filter((x, j) => x.conf >= 0.5 && am[j].conf >= 0.5 && (!/Arm$/.test(x.id) || ARM_PHASES.has(ph.id)) && (x.id !== 'handHeight' || ph.id === 'top'));
+    return { phase: ph.id, label: ph.label, items };
+  });
+  const all = rows.flatMap(r => r.items.map(it => ({ ...it, phase: r.phase, phaseLabel: r.label, score: Math.abs(it.diff) / it.tol })));
+  const top = all.filter(x => x.score > 1).sort((a, b) => b.score - a.score).slice(0, 4).map(x => {
+    const u = x.unit === '%' ? '% of torso' : '°';
+    return { phase: x.phase, id: x.id, score: x.score,
+      text: `At ${x.phaseLabel.toLowerCase()}, your ${x.label} is ${Math.round(Math.abs(x.diff))}${u} ${x.diff > 0 ? x.more : x.less} than the model's (${Math.round(x.you)}${x.unit === '%' ? '%' : '°'} vs ${Math.round(x.model)}${x.unit === '%' ? '%' : '°'}).` };
+  });
+  const metrics = you.metrics.map(m => {
+    const mm = model.metrics.find(x => x.id === m.id);
+    return mm ? { id: m.id, label: m.label, you: m.display, model: mm.display, status: m.status, modelStatus: mm.status, phase: m.phase } : null;
+  }).filter(Boolean);
+  return { sameView: you.view === model.view, mirrored: you.handed !== model.handed, rows, top, metrics };
+}
+
+const LR_PAIRS = [[1, 4], [2, 5], [3, 6], [7, 8], [9, 10], [11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32]];
+function ghostTime(you, model, t) {
+  const ids = PHASES.map(p => p.id), tu = ids.map(k => you.phases[k]), tm = ids.map(k => model.phases[k]);
+  if (t <= tu[0]) return tm[0] - (tu[0] - t);
+  if (t >= tu[5]) return tm[5] + (t - tu[5]);
+  for (let j = 0; j < 5; j++) if (t <= tu[j + 1]) { const f = (t - tu[j]) / ((tu[j + 1] - tu[j]) || 1); return tm[j] + f * (tm[j + 1] - tm[j]); }
+  return tm[5];
+}
+/**
+ * The model's skeleton placed over your video at your time t: same swing position (timed to your phases),
+ * mirrored if handedness differs, scaled to your torso and anchored at your hips at address.
+ * Returns normalized landmarks for your video, or null.
+ */
+export function ghostPose(you, model, t) {
+  const f = nearestFrame(model.frames, ghostTime(you, model, t), 0.25);
+  const fa = nearestFrame(model.frames, model.phases.address, 0.25), ua = nearestFrame(you.frames, you.phases.address, 0.25);
+  if (!f || !fa || !ua) return null;
+  const mirror = you.handed !== model.handed;
+  const toPx = lm => {
+    let pts = lm.map(l => [l[0] * model.W, l[1] * model.H]);
+    if (mirror) { pts = pts.map(p => [model.W - p[0], p[1]]); for (const [a, b] of LR_PAIRS) [pts[a], pts[b]] = [pts[b], pts[a]]; }
+    return pts;
+  };
+  const hipMid = pts => mid(pts[23], pts[24]), torso = pts => dist(mid(pts[11], pts[12]), hipMid(pts));
+  const mA = toPx(fa.lm), uA = ua.lm.map(l => [l[0] * you.W, l[1] * you.H]);
+  const s = torso(uA) / (torso(mA) || 1), hm = hipMid(mA), hu = hipMid(uA);
+  return toPx(f.lm).map(p => [((p[0] - hm[0]) * s + hu[0]) / you.W, ((p[1] - hm[1]) * s + hu[1]) / you.H, 1]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Camera helper: is the golfer framed well enough for a good breakdown? (one live frame)
+// ---------------------------------------------------------------------------------------------
+/** lm: normalized landmarks of a single frame (or null). Returns {ok, view, tips:[{ok,text}]}. */
+export function checkFraming(lm, W, H) {
+  if (!lm) return { ok: false, view: null, tips: [{ ok: false, text: 'Step into the frame — nobody found yet' }] };
+  const y = k => lm[k][1], x = k => lm[k][0], vis = k => lm[k][2] ?? 1;
+  const tips = [];
+  const headTop = y(0) - 0.6 * Math.abs(y(0) - (y(11) + y(12)) / 2);
+  const feet = Math.max(y(27), y(28), y(31) ?? 0, y(32) ?? 0);
+  const feetSeen = Math.min(vis(27), vis(28)) > 0.5 && feet < 0.97;
+  tips.push({ ok: feetSeen, text: feetSeen ? 'Feet in frame' : 'Feet are cut off — tilt down or step back' });
+  // Room above the head for the hands at the top of the swing (about one head-to-hip length).
+  const torso = Math.abs((y(23) + y(24)) / 2 - (y(11) + y(12)) / 2);
+  const roomUp = headTop > Math.max(0.04, 0.55 * torso);
+  tips.push({ ok: roomUp, text: roomUp ? 'Room above your head for the top of the swing' : 'Leave more room above your head — step back or tilt up' });
+  const h = feet - headTop;
+  const sizeOk = h > 0.4 && h < 0.85;
+  tips.push({ ok: sizeOk, text: h <= 0.4 ? 'You look small — move the phone closer' : h >= 0.85 ? 'Too close — move the phone back a step' : 'Good size in the frame' });
+  const cx = (x(23) + x(24)) / 2;
+  const centred = cx > 0.25 && cx < 0.75;
+  tips.push({ ok: centred, text: centred ? 'Centred' : 'Move so you\'re nearer the middle of the frame' });
+  const L = Math.hypot(((x(11) + x(12)) / 2 - cx) * W, torso * H) || 1;
+  const ratio = Math.abs(x(11) - x(12)) * W / L;
+  const view = ratio > 0.45 ? 'faceon' : 'dtl';
+  return { ok: tips.every(t => t.ok), view, tips };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Range sessions: find every full swing in one long recording
+// ---------------------------------------------------------------------------------------------
+/** frames: coarse landmarks over a whole session. Returns [{start, end, impact}] in video time. */
+export function findSwings(frames, W, H) {
+  const fr = frames.filter(f => f && f.lm).sort((a, b) => a.t - b.t);
+  const S = prepare(fr, W, H);
+  if (S.n < 10) return [];
+  const { t, hands, hip, L } = S, n = S.n;
+  // Hand height relative to the hips, in torso lengths (+ = below the hips). Sparse sampling can miss the exact
+  // low point at impact, so "low" here is generous; each cut clip gets the full, strict analysis afterwards.
+  const rel = i => (hands[i][1] - hip[i][1]) / L;
+  const vy = new Array(n).fill(0);
+  for (let i = 1; i < n - 1; i++) vy[i] = (hands[i + 1][1] - hands[i - 1][1]) / ((t[i + 1] - t[i - 1]) || 1e-3);
+  const peaks = [];
+  for (let i = 1; i < n - 1; i++) if (vy[i] > 0 && vy[i] >= vy[i - 1] && vy[i] >= vy[i + 1]) peaks.push(i);
+  const shape = c => {
+    // top: highest hands before the drop; must be a full backswing
+    let top = c; for (let i = c; i >= 0 && t[c] - t[i] < 2; i--) { if (hands[i][1] < hands[top][1]) top = i; else if (hands[i][1] > hands[top][1] + 0.3 * L) break; }
+    if (rel(top) > -0.5) return null;
+    // impact: lowest hands within a second after the drop; must get back down near the hips
+    let imp = c; for (let i = c; i < n && t[i] - t[c] < 1; i++) if (hands[i][1] > hands[imp][1]) imp = i;
+    if (rel(imp) < -0.45) return null;
+    // follow-through: hands rise high again after impact
+    let fin = imp; for (let i = imp; i < n && t[i] - t[imp] < 2.5; i++) { if (hands[i][1] < hands[fin][1]) fin = i; else if (hands[i][1] > hands[fin][1] + 0.3 * L) break; }
+    if (rel(fin) > -0.5) return null;
+    // address: going back from the top, where the hands were down at the hips again
+    let adr = top; for (let i = top; i >= 0 && t[top] - t[i] < 3; i--) { adr = i; if (rel(i) > -0.15) break; }
+    return { c, start: Math.max(0, t[adr] - 0.8), end: t[fin] + 0.8, impact: t[imp], speed: vy[c] };
+  };
+  const cands = peaks.map(shape).filter(Boolean);
+  if (!cands.length) return [];
+  const maxV = Math.max(...cands.map(x => x.speed));
+  const picked = [];
+  for (const x of cands.filter(x => x.speed > 0.3 * maxV).sort((a, b) => b.speed - a.speed))
+    if (picked.every(p => Math.abs(p.impact - x.impact) > 1.5)) picked.push(x);
+  picked.sort((a, b) => a.impact - b.impact);
+  const out = [];
+  for (const x of picked) {
+    const seg = { start: x.start, end: x.end, impact: x.impact }, prev = out[out.length - 1];
+    if (prev && seg.start < prev.end) { const m = (prev.impact + seg.impact) / 2; seg.start = Math.max(seg.start, m); prev.end = Math.min(prev.end, seg.start); }
+    out.push(seg);
+  }
+  return out;
 }
 
 /** Frame nearest to time t (frames sorted by t). */
@@ -393,11 +722,23 @@ export function nearestFrame(frames, t, tol = 0.08) {
 }
 
 /** Draw a skeleton. lm normalized; W,H canvas size; flip mirrors x. */
-export function drawPose(ctx, lm, W, H, lw = 2, flip = false) {
+export function drawPose(ctx, lm, W, H, lw = 2, flip = false, ghost = false) {
   const X = l => (flip ? 1 - l[0] : l[0]) * W, Y = l => l[1] * H;
   ctx.save();
   ctx.lineCap = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(76,195,138,.95)';
   ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = lw * 1.5;
+  if (ghost) {
+    // The model swing: a thick translucent white outline, so it reads apart from your green skeleton.
+    ctx.lineWidth = lw * 2.2; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.setLineDash([lw * 3, lw * 2]);
+    ctx.beginPath();
+    for (const [a, b] of POSE_LINES) { if (!lm[a] || !lm[b]) continue; ctx.moveTo(X(lm[a]), Y(lm[a])); ctx.lineTo(X(lm[b]), Y(lm[b])); }
+    const sm = [(lm[11][0] + lm[12][0]) / 2, (lm[11][1] + lm[12][1]) / 2], hm = [(lm[23][0] + lm[24][0]) / 2, (lm[23][1] + lm[24][1]) / 2];
+    ctx.moveTo(X(hm), Y(hm)); ctx.lineTo(X(sm), Y(sm));
+    ctx.stroke();
+    ctx.setLineDash([]); ctx.beginPath(); ctx.arc(X(lm[0]), Y(lm[0]), lw * 5, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    return;
+  }
   ctx.beginPath();
   for (const [a, b] of POSE_LINES) {
     if (!lm[a] || !lm[b]) continue;

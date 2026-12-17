@@ -46,7 +46,8 @@ export function makeSwing(opts = {}) {
       lm[0] = [500 + headX, 280];
       lm[11] = [560 + shX, 350]; lm[12] = [440 + shX, 350];
       lm[23] = [545 + hipX, 550]; lm[24] = [455 + hipX, 550];
-      lm[27] = [600, 900]; lm[28] = [400, 900];
+      lm[27] = [590 + (f.stance || 0), 900]; lm[28] = [410 - (f.stance || 0), 900];
+      if (f.setupTilt) { lm[11][0] -= f.setupTilt; lm[12][0] -= f.setupTilt; lm[0][0] -= f.setupTilt; }
       lm[25] = [(lm[23][0] + lm[27][0]) / 2, 725]; lm[26] = [(lm[24][0] + lm[28][0]) / 2, 725];
       lm[15] = [hands[0] + 4, hands[1]]; lm[16] = [hands[0] - 4, hands[1] + 6];
       // Lead (left, index 11/13/15) arm bend: push elbow sideways from the shoulder–wrist midpoint.
@@ -61,11 +62,11 @@ export function makeSwing(opts = {}) {
       const hipX = track([{ t: 0, v: 0 }, { t: t0, v: 0 }, { t: tTop, v: -5 }, { t: tImp, v: f.earlyExt }, { t: tFin, v: f.earlyExt + 20 }, { t: tEnd, v: f.earlyExt + 20 }], t);
       const up = track([{ t: 0, v: 0 }, { t: t0, v: 0 }, { t: tTop, v: f.standUp * 0.3 }, { t: tImp, v: f.standUp }, { t: tFin, v: 60 }, { t: tEnd, v: 60 }], t);
       // standing up: shoulders move back (−x) and up (−y)
-      const shx = 540 - up * 1.0 + hipX * 0.6, shy = 340 - up * 0.35;
+      const shx = 590 - up * 1.0 + hipX * 0.6 + (f.bendExtra || 0), shy = 340 - up * 0.35;
       lm[0] = [shx + 50, shy - 40];
       lm[11] = [shx + 5, shy]; lm[12] = [shx - 5, shy];
       lm[23] = [455 + hipX, 560]; lm[24] = [445 + hipX, 560];
-      lm[25] = [520 + hipX * 0.5, 730]; lm[26] = [515 + hipX * 0.5, 730];
+      lm[25] = [505 + hipX * 0.5 + (f.kneeOut || 0), 730]; lm[26] = [500 + hipX * 0.5 + (f.kneeOut || 0), 730];
       lm[27] = [470, 900]; lm[28] = [465, 900];
       lm[15] = [hands[0] + 3, hands[1]]; lm[16] = [hands[0] - 3, hands[1] + 5];
       lm[13] = [(lm[11][0] + hands[0]) / 2, (lm[11][1] + hands[1]) / 2 + 10]; lm[14] = [(lm[12][0] + hands[0]) / 2 - 10, (lm[12][1] + hands[1]) / 2 + 15];

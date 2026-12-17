@@ -1,7 +1,7 @@
 // Offline support: keep the app's own files cached so SwingLab opens at the range with no signal.
 // Bump VERSION whenever an app file changes, so phones pick up the new copy.
 // The body-tracking engine is big (~25 MB) and rarely changes, so it lives in its own cache: bump ENGINE only when it changes.
-const VERSION = 'swinglab-v3';
+const VERSION = 'swinglab-v4';
 const ENGINE = 'swinglab-engine-v1';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   './js/pose.js', './js/swing-analysis.js'];

@@ -1,6 +1,6 @@
 // Run: node test/analysis.test.mjs
 import assert from 'node:assert/strict';
-import { analyzeFrames } from '../js/swing-analysis.js';
+import { analyzeFrames, compareSwings, ghostPose, findSwings, checkFraming } from '../js/swing-analysis.js';
 import { makeSwing } from './synth.mjs';
 
 let pass = 0, fail = 0;
@@ -121,6 +121,122 @@ test('too few frames → clear error', () => {
 });
 test('view override recomputes measurements for that view', () => {
   const { a } = run({}, 'dtl'); assert.equal(a.view, 'dtl'); assert.ok(metric(a, 'earlyExt'));
+});
+
+test('bending down to tee up a ball before setting up does not fool the address', () => {
+  const s = makeSwing({}); const f0 = s.frames[0];
+  // 1.5 s of hands much lower (teeing up), then 1 s standing at address, then the swing
+  const tee = []; for (let k = 0; k < 45; k++) tee.push({ t: k / 30, lm: f0.lm.map((l, j) => [l[0], l[1] + ([15, 16, 13, 14, 0, 11, 12].includes(j) ? 0.12 : 0), l[2]]) });
+  for (let k = 0; k < 30; k++) tee.push({ t: 1.5 + k / 30, lm: f0.lm });
+  const frames = [...tee, ...s.frames.map(f => ({ t: f.t + 2.5, lm: f.lm }))];
+  const a = analyzeFrames(frames, s.W, s.H);
+  assert.ok(a.phases.address >= 2.3, `address at ${a.phases.address}`);
+  assert.deepEqual(a.issues.map(i => i.id), []);
+});
+
+console.log('Handedness');
+test('right-handed detected in both views', () => { assert.equal(run({}).a.handed, 'right'); assert.equal(run({ view: 'dtl' }).a.handed, 'right'); });
+test('left-handed detected in both views', () => { assert.equal(run({ lefty: true }).a.handed, 'left'); assert.equal(run({ view: 'dtl', lefty: true }).a.handed, 'left'); });
+
+console.log('Setup check');
+test('clean setups are all green (both views, both hands)', () => {
+  for (const o of [{}, { lefty: true }, { view: 'dtl' }, { view: 'dtl', lefty: true }]) {
+    const { a } = run(o); const bad = a.metrics.filter(m => m.group === 'setup' && m.status !== 'good');
+    assert.deepEqual(bad.map(m => `${m.id}=${m.display}`), [], JSON.stringify(o));
+  }
+});
+test('narrow stance flagged; same stance is fine for a wedge', () => {
+  const s = makeSwing({ faults: { stance: -45 } });
+  const a = analyzeFrames(s.frames, s.W, s.H, 'auto', { club: 'Driver' });
+  assert.ok(a.issues.some(i => i.id === 'stanceNarrow'), JSON.stringify(a.metrics.find(m => m.id === 'stance')));
+  const w = analyzeFrames(s.frames, s.W, s.H, 'auto', { club: 'SW' });
+  assert.equal(w.metrics.find(m => m.id === 'stance').status, 'good');
+});
+test('very wide stance flagged', () => { const { a } = run({ faults: { stance: 90 } }); assert.ok(a.issues.some(i => i.id === 'stanceWide')); });
+test('leaning toward target at address flagged (lefty too)', () => {
+  // setupTilt shifts shoulders toward screen-left = trail side for a righty; negative = toward target
+  assert.ok(run({ faults: { setupTilt: -40 } }).a.issues.some(i => i.id === 'tiltToward'));
+  assert.ok(run({ lefty: true, faults: { setupTilt: -40 } }).a.issues.some(i => i.id === 'tiltToward'));
+});
+test('too upright / too bent over flagged (DTL)', () => {
+  assert.ok(run({ view: 'dtl', faults: { bendExtra: -95 } }).a.issues.some(i => i.id === 'tooUpright'));
+  assert.ok(run({ view: 'dtl', faults: { bendExtra: 160 } }).a.issues.some(i => i.id === 'tooBent'));
+});
+test('locked knees flagged (DTL)', () => { assert.ok(run({ view: 'dtl', faults: { kneeOut: -45 } }).a.issues.some(i => i.id === 'kneesStraight')); });
+test('every measurement carries a target range and unit (for progress charts)', () => {
+  for (const m of [...run({}).a.metrics, ...run({ view: 'dtl' }).a.metrics]) assert.ok(m.unit && (m.lo != null || m.hi != null), m.id);
+});
+
+console.log('Model swing comparison');
+const full = o => { const s = makeSwing(o); return { ...analyzeFrames(s.frames, s.W, s.H), frames: s.frames, W: s.W, H: s.H }; };
+test('same swing vs itself → no differences', () => {
+  const a = full({}), c = compareSwings(a, a); assert.equal(c.top.length, 0); assert.equal(c.mirrored, false); assert.ok(c.sameView);
+});
+test('lefty vs righty model with the same swing → mirrored, no differences', () => {
+  const c = compareSwings(full({ lefty: true }), full({})); assert.equal(c.mirrored, true);
+  assert.deepEqual(c.top.map(x => x.text), []);
+});
+test('bent lead arm at the top shows up as the top difference', () => {
+  const c = compareSwings(full({ faults: { leadBendTop: 95 } }), full({}));
+  assert.equal(c.top[0]?.id, 'leadArm'); assert.equal(c.top[0]?.phase, 'top'); assert.match(c.top[0].text, /more bent/);
+});
+test('standing up (DTL) shows up as less forward bend than the model', () => {
+  const c = compareSwings(full({ view: 'dtl', faults: { standUp: 45 } }), full({ view: 'dtl' }));
+  assert.ok(c.top.some(x => x.id === 'bend' && /upright/.test(x.text)), JSON.stringify(c.top));
+});
+test('metric table pairs your numbers with the model\'s', () => {
+  const c = compareSwings(full({ faults: { sway: -90 } }), full({})); const m = c.metrics.find(x => x.id === 'sway');
+  assert.equal(m.status, 'bad'); assert.equal(m.modelStatus, 'good');
+});
+test('ghost: model hips land on your hips at address, even mirrored and at a different size/position', () => {
+  const you = full({ lefty: true });
+  const s = makeSwing({}); // model: shift + shrink the righty model in the frame
+  const frames = s.frames.map(f => ({ t: f.t + 0.4, lm: f.lm.map(l => [0.2 + l[0] * 0.6, 0.1 + l[1] * 0.6, l[2]]) }));
+  const model = { ...analyzeFrames(frames, s.W, s.H), frames, W: s.W, H: s.H };
+  const g = ghostPose(you, model, you.phases.address);
+  const ua = you.frames.find(f => Math.abs(f.t - you.phases.address) < 0.01);
+  near((g[23][0] + g[24][0]) / 2, (ua.lm[23][0] + ua.lm[24][0]) / 2, 0.01, 'hip x');
+  near((g[23][1] + g[24][1]) / 2, (ua.lm[23][1] + ua.lm[24][1]) / 2, 0.01, 'hip y');
+  // At your top, the ghost's hands are high (the model's top, timed to yours)
+  const gt = ghostPose(you, model, you.phases.top); assert.ok(gt[15][1] < 0.3, `ghost hands y ${gt[15][1]}`);
+});
+
+console.log('Camera helper');
+test('well-framed golfer passes; view detected', () => {
+  const s = makeSwing({}); const f = checkFraming(s.frames[0].lm, s.W, s.H);
+  assert.equal(f.ok, true, JSON.stringify(f.tips)); assert.equal(f.view, 'faceon');
+  const d = makeSwing({ view: 'dtl' }); assert.equal(checkFraming(d.frames[0].lm, d.W, d.H).view, 'dtl');
+});
+test('feet cut off / no room above head / too small / nobody', () => {
+  const lm = makeSwing({}).frames[0].lm;
+  const shift = dy => lm.map(l => [l[0], l[1] + dy, l[2]]);
+  assert.match(checkFraming(shift(0.12), 1000, 1000).tips.find(t => !t.ok).text, /Feet/);
+  assert.ok(checkFraming(shift(-0.25), 1000, 1000).tips.some(t => !t.ok && /above your head/.test(t.text)));
+  const small = lm.map(l => [0.5 + (l[0] - 0.5) * 0.4, 0.5 + (l[1] - 0.5) * 0.4, l[2]]);
+  assert.ok(checkFraming(small, 1000, 1000).tips.some(t => !t.ok && /closer/.test(t.text)));
+  assert.equal(checkFraming(null).ok, false);
+});
+
+console.log('Range session');
+test('finds each swing in a long recording with pauses', () => {
+  const swings = [makeSwing({ dropArms: true, seed: 1 }), makeSwing({ dropArms: true, seed: 2, back: 1.0 }), makeSwing({ dropArms: true, seed: 3 })];
+  let off = 0; const frames = [], impacts = [];
+  for (const s of swings) {
+    // idle between swings: stand at address for 3s
+    for (let k = 0; k < 90; k++) frames.push({ t: off + k / 30, lm: s.frames[0].lm });
+    off += 3;
+    for (const f of s.frames.filter((f, i) => i % 2 === 0)) frames.push({ t: off + f.t, lm: f.lm }); // coarse ~30 fps
+    impacts.push(off + s.truth.impact); off += s.frames[s.frames.length - 1].t + 0.1;
+  }
+  const segs = findSwings(frames, 1000, 1000);
+  assert.equal(segs.length, 3, JSON.stringify(segs));
+  segs.forEach((g, k) => { assert.ok(g.start < impacts[k] && g.end > impacts[k], `swing ${k + 1} not inside its segment`); });
+  for (let k = 1; k < segs.length; k++) assert.ok(segs[k].start >= segs[k - 1].end, 'segments overlap');
+});
+test('range session at a slow 8 fps live sampling still finds the swings', () => {
+  const s = makeSwing({ dropArms: true }); const frames = [];
+  for (let k = 0; k < 3; k++) for (const f of s.frames) if (Math.round(f.t * 60) % 7 === 0) frames.push({ t: k * 5 + f.t, lm: f.lm });
+  assert.equal(findSwings(frames, 1000, 1000).length, 3);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

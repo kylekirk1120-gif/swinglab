@@ -1,6 +1,6 @@
 // Runs MediaPipe Pose over a swing video, on the device, and hands the landmarks to the analysis engine.
 import { PoseLandmarker, FilesetResolver } from '../vendor/mediapipe/vision_bundle.mjs';
-import { analyzeFrames, PHASES, drawPose, nearestFrame } from './swing-analysis.js';
+import { analyzeFrames, PHASES, drawPose, nearestFrame, findSwings, checkFraming, compareSwings, ghostPose } from './swing-analysis.js';
 
 const WASM = new URL('../vendor/mediapipe/wasm', import.meta.url).href;
 const MODEL = new URL('../models/pose_landmarker_full.task', import.meta.url).href;
@@ -27,18 +27,20 @@ function once(el, ev, ms = 8000) {
     el.addEventListener(ev, h, { once: true });
   });
 }
+/** Seek and wait for the frame. Returns the decoded frame's own timestamp when the browser reports it, else null. */
 async function seek(v, t) {
-  if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) return;
+  if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) return null;
   const p = once(v, 'seeked');
   v.currentTime = t;
   await p;
   // Make sure the new frame is actually decoded before we read it.
-  if (v.requestVideoFrameCallback) await Promise.race([new Promise(r => v.requestVideoFrameCallback(() => r())), sleep(60)]);
+  if (v.requestVideoFrameCallback) return Promise.race([new Promise(r => v.requestVideoFrameCallback((now, md) => r(md && md.mediaTime))), sleep(60).then(() => null)]);
+  return null;
 }
 
 /**
  * Analyze a swing video.
- * opts: { fps, view ('auto'|'faceon'|'dtl'), onProgress(fraction, label), signal }
+ * opts: { fps, view ('auto'|'faceon'|'dtl'), club, clip:{start,end} (part of a longer video), onProgress(fraction, label), signal }
  * returns analysis object to store on the swing record.
  */
 export async function analyzeSwing(blob, opts = {}) {
@@ -58,48 +60,53 @@ export async function analyzeSwing(blob, opts = {}) {
     v.src = url;
     await once(v, 'loadeddata', 15000);
     if (v.duration === Infinity) { v.currentTime = 1e101; await once(v, 'durationchange').catch(() => {}); }
-    const dur = v.duration, W = v.videoWidth, H = v.videoHeight;
-    if (!isFinite(dur) || !W) throw new Error("This video couldn't be read.");
+    const full = v.duration, W = v.videoWidth, H = v.videoHeight;
+    if (!isFinite(full) || !W) throw new Error("This video couldn't be read.");
+    const c0 = opts.clip ? Math.max(0, opts.clip.start) : 0, dur = opts.clip ? Math.min(full, opts.clip.end) : full;
     const fps = opts.fps || 30;
     const frames = new Map();
     let done = 0, total = 1;
 
     const sample = async t => {
-      t = Math.max(0, Math.min(dur - 0.001, t));
-      const key = Math.round(t * 1000);
-      if (frames.has(key)) return;
+      t = Math.max(c0, Math.min(dur - 0.001, t));
+      if (frames.has('q' + Math.round(t * 1000))) return;
       check();
-      await seek(v, t);
+      const mt = await seek(v, t);
+      frames.set('q' + Math.round(t * 1000), null);
+      done++;
+      // Sampling faster than the video's frame rate lands on the same frame twice; a repeated frame looks like
+      // the golfer standing still, which would confuse the swing timing. Keep one sample per real frame.
+      const ft = mt != null && isFinite(mt) ? mt : v.currentTime;
+      if (mt != null && frames.has(Math.round(ft * 1000))) return;
       ts += 40; // VIDEO mode needs increasing timestamps
       const r = lm.detectForVideo(v, ts);
       const pts = r && r.landmarks && r.landmarks[0];
-      frames.set(key, pts ? { t: v.currentTime, lm: pts.map(p => [+p.x.toFixed(4), +p.y.toFixed(4), +(p.visibility ?? 1).toFixed(2)]) } : { t: v.currentTime, lm: null });
-      done++;
+      frames.set(Math.round(ft * 1000), pts ? { t: ft, lm: pts.map(p => [+p.x.toFixed(4), +p.y.toFixed(4), +(p.visibility ?? 1).toFixed(2)]) } : { t: ft, lm: null });
     };
-    const list = () => [...frames.values()].filter(f => f.lm).sort((a, b) => a.t - b.t);
+    const list = () => [...frames.values()].filter(f => f && f.lm).sort((a, b) => a.t - b.t);
 
     // Pass 1: quick scan of the whole clip to find the swing.
-    const coarseStep = Math.max(0.1, dur / 120);
-    const coarse = []; for (let t = 0; t < dur; t += coarseStep) coarse.push(t);
+    const coarseStep = Math.max(0.1, (dur - c0) / 120);
+    const coarse = []; for (let t = c0; t < dur; t += coarseStep) coarse.push(t);
     total = coarse.length;
     for (const t of coarse) { await sample(t); progress(0.05 + 0.35 * done / total, 'Finding your swing…'); }
     if (list().length < 5) throw new Error('No golfer found in this video. Make sure your whole body is in frame.');
 
     // Pass 2: every frame (up to ~200) through the swing itself.
     const rough = analyzeFrames(list(), W, H);
-    let a0 = 0, a1 = dur;
+    let a0 = c0, a1 = dur;
     if (!rough.error) {
       const span = Math.max(0.3, rough.phases.finish - rough.phases.address);
       a0 = rough.phases.address - 0.35 * span; a1 = rough.phases.finish + 0.25 * span;
     }
-    a0 = Math.max(0, a0); a1 = Math.min(dur, a1);
+    a0 = Math.max(c0, a0); a1 = Math.min(dur, a1);
     const step = Math.max(1 / fps, (a1 - a0) / 200);
     const dense = []; for (let t = a0; t <= a1; t += step) dense.push(t);
     done = 0; total = dense.length;
     for (const t of dense) { await sample(t); progress(0.4 + 0.5 * done / total, 'Tracking your body through the swing…'); }
 
     const all = list();
-    const result = analyzeFrames(all, W, H, opts.view || 'auto');
+    const result = analyzeFrames(all, W, H, opts.view || 'auto', { club: opts.club });
     if (result.error) throw new Error(result.error);
 
     // Thumbnails of each position with the skeleton drawn on.
@@ -124,10 +131,52 @@ export async function analyzeSwing(blob, opts = {}) {
 }
 
 /** Re-grade stored frames with a different camera view (no re-tracking needed). */
-export function regrade(analysis, view) {
-  const r = analyzeFrames(analysis.frames, analysis.W, analysis.H, view);
+export function regrade(analysis, view, club = analysis.club) {
+  const r = analyzeFrames(analysis.frames, analysis.W, analysis.H, view, { club });
   if (r.error) return analysis;
   return { ...analysis, ...r, viewChoice: view };
 }
 
-export { drawPose, nearestFrame, PHASES };
+/**
+ * Range session: scan a long recording and return each full swing as {start, end, impact}.
+ * Samples about 7 times a second (enough to see each swing's shape), so a 5-minute session is ~2000 frames.
+ */
+export async function scanSession(blob, opts = {}) {
+  const progress = opts.onProgress || (() => {});
+  const check = () => { if (opts.signal && opts.signal.aborted) throw new DOMException('Cancelled', 'AbortError'); };
+  progress(0, 'Loading body tracking…');
+  const lm = await getLandmarker();
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  v.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.appendChild(v);
+  const url = URL.createObjectURL(blob);
+  try {
+    v.src = url;
+    await once(v, 'loadeddata', 15000);
+    if (v.duration === Infinity) { v.currentTime = 1e101; await once(v, 'durationchange').catch(() => {}); }
+    const dur = v.duration, W = v.videoWidth, H = v.videoHeight;
+    if (!isFinite(dur) || !W) throw new Error("This video couldn't be read.");
+    const step = Math.max(0.14, dur / 3000), frames = [];
+    for (let t = 0, k = 0, n = Math.ceil(dur / step); t < dur; t += step, k++) {
+      check();
+      await seek(v, t);
+      ts += 40;
+      const r = lm.detectForVideo(v, ts), pts = r && r.landmarks && r.landmarks[0];
+      if (pts) frames.push({ t: v.currentTime, lm: pts.map(p => [p.x, p.y, p.visibility ?? 1]) });
+      if (k % 5 === 0) progress(k / n, `Looking for swings… ${Math.round(t)}s of ${Math.round(dur)}s`);
+    }
+    progress(1, 'Done');
+    return { duration: dur, W, H, frames, swings: findSwings(frames, W, H) };
+  } finally {
+    URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); v.remove();
+  }
+}
+
+/** Live camera frames: returns landmarks for the current frame of a playing <video> (or null). */
+export async function liveTracker() {
+  const lm = await getLandmarker();
+  return v => { if (!v.videoWidth || v.readyState < 2) return null; ts += 40; const r = lm.detectForVideo(v, ts); const p = r && r.landmarks && r.landmarks[0]; return p ? p.map(q => [q.x, q.y, q.visibility ?? 1]) : null; };
+}
+
+export { drawPose, nearestFrame, PHASES, checkFraming, compareSwings, ghostPose };

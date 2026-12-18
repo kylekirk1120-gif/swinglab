@@ -3,6 +3,9 @@
 // Output: swing positions (address → finish), measurements with target ranges, and coaching fixes.
 // Pure functions only (no DOM), so it can be tested in Node.
 
+// Bump when measurements or thresholds change: stored swings are re-scored from their saved tracking data.
+export const ENGINE_VERSION = 3;
+
 export const LM = {
   nose: 0, lSh: 11, rSh: 12, lEl: 13, rEl: 14, lWr: 15, rWr: 16,
   lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnk: 27, rAnk: 28
@@ -113,9 +116,11 @@ function phasesFrom(S, iDown, speed, maxSp) {
     return { error: 'No full swing found: the hands never got above the chest. (Chips and putts are not analyzed.)' };
 
   // Address: before the top, the last moment the hands were low and still.
-  // "Low" is judged against the ~2 s before the top only, so walking into frame or bending to tee up a ball
-  // earlier in the clip doesn't count as the address.
-  let yLow = -Infinity; for (let i = 0; i <= top; i++) if (t[top] - t[i] <= 2) yLow = Math.max(yLow, hands[i][1]);
+  // "Low" is judged against the stretch just before the top only, so walking into frame or bending to tee up a
+  // ball earlier in the clip doesn't count as the address. The stretch scales with the swing's own speed, so a
+  // slow-motion clip (a backswing lasting several seconds) still reaches back to its address.
+  const win = Math.max(2, 8 * (t[iDown] - t[top]));
+  let yLow = -Infinity; for (let i = 0; i <= top; i++) if (t[top] - t[i] <= win) yLow = Math.max(yLow, hands[i][1]);
   const lowEnough = y => y >= minY + 0.9 * (yLow - minY);
   let address = -1;
   for (let i = top - 1; i >= 0; i--) if (speed[i] < 0.12 * maxSp && lowEnough(hands[i][1])) { address = i; break; }
@@ -537,7 +542,7 @@ export function analyzeFrames(frames, W, H, view = 'auto', opts = {}) {
   const span = S.t[ph.idx.impact] - S.t[ph.idx.top];
   const dts = []; for (let k = ph.idx.top + 1; k <= ph.idx.impact; k++) dts.push(S.t[k] - S.t[k - 1]);
   if (dts.length < 4) warnings.push('Few frames were captured in the downswing; impact timing is approximate. Slow-motion video helps.');
-  return { view: useView, autoView: v.view, viewRatio: v.ratio, handed, club: opts.club || '', phases: ph.times, idx: ph.idx, metrics, issues: diagnose(metrics), warnings, downswingSpan: span };
+  return { engine: ENGINE_VERSION, view: useView, autoView: v.view, viewRatio: v.ratio, handed, club: opts.club || '', phases: ph.times, idx: ph.idx, metrics, issues: diagnose(metrics), warnings, downswingSpan: span };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -637,6 +642,21 @@ export function ghostPose(you, model, t) {
   return toPx(f.lm).map(p => [((p[0] - hm[0]) * s + hu[0]) / you.W, ((p[1] - hm[1]) * s + hu[1]) / you.H, 1]);
 }
 
+/**
+ * A clip whose playback speed changes partway (normal speed, then slow motion near impact — common on YouTube)
+ * makes the swing's timing meaningless. Good players' tempo is almost always close to 3 : 1, so a model swing far
+ * outside that is far more likely a speed change than the real thing. Returns a warning or null.
+ */
+export function clipSpeedWarning(a) {
+  const back = a.phases.top - a.phases.address, down = a.phases.impact - a.phases.top;
+  if (!(back > 0 && down > 0)) return null;
+  const r = back / down;
+  if (r >= 1.8 && r <= 4.8) return null;
+  return `This clip's speed seems to change partway through: the swing measures ${r.toFixed(1)} : 1 backswing to downswing, ` +
+    `and good players are almost always near 3 : 1. That usually means the video switches between normal speed and slow motion. ` +
+    `Positions and body angles still compare fine, but its timing doesn't — a clip that's all real-time or all slow-motion is better.`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Camera helper: is the golfer framed well enough for a good breakdown? (one live frame)
 // ---------------------------------------------------------------------------------------------
@@ -683,16 +703,20 @@ export function findSwings(frames, W, H) {
   for (let i = 1; i < n - 1; i++) if (vy[i] > 0 && vy[i] >= vy[i - 1] && vy[i] >= vy[i + 1]) peaks.push(i);
   const shape = c => {
     // top: highest hands before the drop; must be a full backswing
-    let top = c; for (let i = c; i >= 0 && t[c] - t[i] < 2; i--) { if (hands[i][1] < hands[top][1]) top = i; else if (hands[i][1] > hands[top][1] + 0.3 * L) break; }
+    // Limits follow the swing's shape (and generous caps), not fixed seconds, so slow-motion clips work too.
+    let top = c; for (let i = c; i >= 0 && t[c] - t[i] < 8; i--) { if (hands[i][1] < hands[top][1]) top = i; else if (hands[i][1] > hands[top][1] + 0.3 * L) break; }
     if (rel(top) > -0.5) return null;
     // impact: lowest hands within a second after the drop; must get back down near the hips
-    let imp = c; for (let i = c; i < n && t[i] - t[c] < 1; i++) if (hands[i][1] > hands[imp][1]) imp = i;
+    let imp = c; for (let i = c; i < n && t[i] - t[c] < 4; i++) { if (hands[i][1] > hands[imp][1]) imp = i; else if (hands[i][1] < hands[imp][1] - 0.3 * L) break; }
     if (rel(imp) < -0.45) return null;
     // follow-through: hands rise high again after impact
-    let fin = imp; for (let i = imp; i < n && t[i] - t[imp] < 2.5; i++) { if (hands[i][1] < hands[fin][1]) fin = i; else if (hands[i][1] > hands[fin][1] + 0.3 * L) break; }
+    let fin = imp; for (let i = imp; i < n && t[i] - t[imp] < 10; i++) { if (hands[i][1] < hands[fin][1]) fin = i; else if (hands[i][1] > hands[fin][1] + 0.3 * L) break; }
     if (rel(fin) > -0.5) return null;
     // address: going back from the top, where the hands were down at the hips again
-    let adr = top; for (let i = top; i >= 0 && t[top] - t[i] < 3; i--) { adr = i; if (rel(i) > -0.15) break; }
+    let adr = top; for (let i = top; i >= 0 && t[top] - t[i] < 14; i--) { adr = i; if (rel(i) > -0.15) break; }
+    // A real backswing always takes longer than the downswing (dropping the arms after the finish and then
+    // starting the next swing looks like a swing otherwise).
+    if (t[top] - t[adr] < 1.2 * (t[imp] - t[top])) return null;
     return { c, start: Math.max(0, t[adr] - 0.8), end: t[fin] + 0.8, impact: t[imp], speed: vy[c] };
   };
   const cands = peaks.map(shape).filter(Boolean);

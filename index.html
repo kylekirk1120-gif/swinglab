@@ -219,6 +219,7 @@ header{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(s
     <div class="libbar">
       <button class="primary" id="recBtn">● Record</button>
       <button id="impBtn">Import video</button>
+      <button id="moreBtn" title="Backup, restore, storage">⋯</button>
       <span class="grow"></span>
       <input id="search" placeholder="Search swings…" style="width:180px">
       <select id="clubFilter"></select>
@@ -248,6 +249,9 @@ header{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(s
       <label class="f">Camera view<select id="dView">
         <option value="">—</option><option>Down the line</option><option>Face on</option><option>Other</option>
       </select></label>
+      <div class="sec">Trim</div>
+      <div class="row"><button id="trimStart" title="Start the swing at the current frame">Start here</button><button id="trimEnd" title="End the swing at the current frame">End here</button><button id="trimReset">Reset</button></div>
+      <div class="hint" id="trimInfo"></div>
       <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="dModel"> ★ This is a pro / model swing (to compare against)</label>
       <label class="f">Notes<textarea id="dNotes" placeholder="What did you notice? What are you working on?"></textarea></label>
       <div class="hint">
@@ -271,6 +275,23 @@ header{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(s
   <button data-imp="model">★ A pro / model swing<small>A swing to compare yours against. Mirrored automatically if it's the other hand.</small></button>
   <button data-imp="session">Range session<small>One long video with many swings — SwingLab finds and cuts each one.</small></button>
   <button data-imp="close" style="text-align:center">Cancel</button>
+</div></div>
+
+<div class="sheet" id="moreSheet"><div class="box">
+  <b>Your library</b>
+  <div class="hint" id="storeInfo">Checking storage…</div>
+  <button data-more="backup">Back up everything<small>One file with all swings, videos and reports. Save it to Files or iCloud Drive.</small></button>
+  <button data-more="restore">Restore from a backup<small>Adds swings from a backup file. Swings you already have are skipped.</small></button>
+  <button data-more="close" style="text-align:center">Close</button>
+</div></div>
+<input type="file" id="fileRestore" hidden>
+
+<div class="sheet" id="pickSheet"><div class="box" style="width:min(560px,100%)">
+  <b id="pickTitle">Finding the swing in this clip…</b>
+  <div class="bar" id="pickBarWrap"><i id="pickBar"></i></div>
+  <div class="hint" id="pickHint"></div>
+  <div class="phases" id="pickGrid"></div>
+  <div class="row"><button data-pick="whole" id="pickWhole" hidden>Use the whole clip</button><span style="flex:1"></span><button data-pick="cancel">Cancel</button></div>
 </div></div>
 
 <div id="cam">
@@ -405,12 +426,13 @@ async function importFiles(files,opts={}){
   toast(`Importing ${files.length} video${files.length>1?'s':''}…`,60000);
   const added=[];const bad=[];
   for(const f of files){
-    const p=await probeVideo(f);
+    const p=await probeVideo(f,opts.thumbAt);
     const created=f.lastModified||Date.now();
     const generic=!f.name||/^(img|vid|pxl|video|movie|trim|capturedvideo)[\W_]?/i.test(f.name);
     const rec={id:uid(),title:generic?'Swing · '+niceDate(created):f.name.replace(/\.[^.]+$/,''),
-      club:opts.club||state.lastClub||'',view:opts.view||'',notes:'',created,blob:f,thumb:p.thumb,duration:p.duration,fps:0,flip:false,drawings:[],
+      club:opts.club??(state.lastClub||''),view:opts.view||'',notes:'',created,blob:f,thumb:p.thumb,duration:opts.clip?opts.clip.end-opts.clip.start:p.duration,fps:0,flip:false,drawings:[],
       isModel:!!opts.isModel};
+    if(opts.clip){rec.clip={...opts.clip};rec.clip0={...opts.clip}}
     if(!p.thumb&&!p.duration)bad.push(f.name);
     await DB.put(rec);state.recs.push(rec);added.push(rec);
   }
@@ -767,6 +789,8 @@ function updateDetails(){
   const r=state.active&&state.active.rec;
   for(const id of ['dTitle','dClub','dView','dNotes','dModel'])$('#'+id).disabled=!r;
   $('#dModel').checked=!!(r&&r.isModel);
+  for(const id of ['trimStart','trimEnd','trimReset'])$('#'+id).disabled=!r;
+  $('#trimInfo').textContent=!r?'':r.clip?`Using ${(r.clip.end-r.clip.start).toFixed(2)} s of the video (${r.clip.start.toFixed(2)}–${r.clip.end.toFixed(2)} s).`:'Using the whole video. Move to a frame and tap Start here / End here to keep just the swing.';
   $('#dTitle').value=r?r.title:'';$('#dClub').value=r?r.club:'';$('#dView').value=r?r.view||'':'';$('#dNotes').value=r?r.notes:'';
 }
 function bindDetail(id,key){$('#'+id).addEventListener('input',e=>{const r=state.active&&state.active.rec;if(!r)return;
@@ -775,6 +799,23 @@ bindDetail('dTitle','title');bindDetail('dClub','club');bindDetail('dView','view
 $('#dClub').addEventListener('change',()=>{const r=state.active&&state.active.rec;if(!r)return;state.lastClub=r.club;localStorage.setItem('lastClub',r.club);
   // Setup targets depend on the club, so re-grade (no re-tracking needed).
   if(r.analysis&&window.SwingAI){r.analysis=SwingAI.regrade(r.analysis,r.analysis.view,r.club);save(r);renderReport()}});
+function setClip(r,clip){
+  const p=state.active,v=p.video,dur=isFinite(v.duration)?v.duration:r.duration;
+  if(clip&&clip.end-clip.start<0.5){toast('That would leave less than half a second — move further apart.');return}
+  if(clip&&clip.start<=0.02&&clip.end>=dur-0.02)clip=null;
+  if(clip)r.clip=clip;else delete r.clip;
+  r.duration=clip?clip.end-clip.start:dur;
+  // The old report may refer to frames outside the new range, so it has to be redone.
+  if(r.analysis){delete r.analysis;toast('Trimmed. Tap Break down to update the report.',4500)}
+  delete r.analysisError;save(r);
+  for(const x of panes)if(x.rec===r){x.video.loop=!r.clip;x.updateUI();x.redraw()}
+  updateDetails();renderLibrary();
+}
+$('#trimStart').onclick=()=>{const p=state.active,r=p&&p.rec;if(!r)return;const t=p.video.currentTime;
+  const end=r.clip?r.clip.end:(isFinite(p.video.duration)?p.video.duration:r.duration);setClip(r,{start:t,end:Math.max(end,t)})};
+$('#trimEnd').onclick=()=>{const p=state.active,r=p&&p.rec;if(!r)return;const t=p.video.currentTime;
+  setClip(r,{start:Math.min(r.clip?r.clip.start:0,t),end:t})};
+$('#trimReset').onclick=()=>{const p=state.active,r=p&&p.rec;if(!r)return;setClip(r,r.clip0?{...r.clip0}:null)};
 $('#dModel').addEventListener('change',e=>{const r=state.active&&state.active.rec;if(!r)return;r.isModel=e.target.checked;
   if(r.isModel){delete r.modelId;for(const x of state.recs)if(!x.isModel&&x.analysis&&!modelFor(x)){autoPickModel(x);if(x.modelId)save(x)}}
   else for(const x of state.recs)if(x.modelId===r.id){delete x.modelId;save(x)}
@@ -900,6 +941,7 @@ function renderReport(){
       ${['faceon','dtl'].map(v=>`<button data-view="${v}" class="${a.view===v?'on':''}">${viewName(v)}</button>`).join('')}
       ${a.view===a.autoView?'<span>(auto)</span>':''}${a.handed?`<span>· ${a.handed==='left'?'left':'right'}-handed</span>`:''}</div>
     ${a.warnings.map(w=>`<div class="rwarn">${esc(w)}</div>`).join('')}
+    ${r.isModel&&window.SwingAI&&SwingAI.clipSpeedWarning(a)?`<div class="rwarn">${esc(SwingAI.clipSpeedWarning(a))}</div>`:''}
     <div class="sec">Key positions — tap to jump</div>
     <div class="phases">${PHASE_LIST.map(([id,l])=>`<button data-phase="${id}" title="Jump to ${l.toLowerCase()}">${a.thumbs&&a.thumbs[id]?`<img src="${a.thumbs[id]}" alt="">`:''}<span>${l}</span></button>`).join('')}</div>
     ${main?issueCard(main,a,true):`<div class="icard good"><div class="lbl">Result</div><h4>Nothing major flagged</h4>
@@ -944,7 +986,7 @@ function sideBySide(r){
 async function analyzeRec(r,o={}){
   const a=await SwingAI.analyzeSwing(blobOf(r),{fps:o.fps||r.fps||60,view:r.analysis?r.analysis.viewChoice:'auto',club:r.club,clip:r.clip,
     signal:o.signal,onProgress:o.onProgress});
-  r.analysis=a;delete r.analysisError;
+  r.analysis=a;delete r.analysisError;delete r.pending;
   if(!r.isModel&&!modelFor(r))autoPickModel(r);
   if(r.isModel)for(const x of state.recs)if(!x.isModel&&x.analysis&&!modelFor(x)){autoPickModel(x);if(x.modelId)save(x)}
   save(r);return a;
@@ -965,7 +1007,9 @@ async function runBreakdown(p){
     const a=await analyzeRec(r,{fps:p.fps,signal:ac.signal,
       onProgress:(f,l)=>{p.busy.frac=f;p.busy.label=l;p.showBusy();
         const now=performance.now();if(state.active===p&&now-last>150){last=now;renderReport()}}});
-    toast(a.issues.length?`Work on first: ${a.issues[0].title}`:'Breakdown done — nothing major flagged.',5000);
+    toast(r.isModel&&SwingAI.clipSpeedWarning(a)?'Model swing ready — but its playback speed seems to change partway. See the report.':
+      r.isModel?'Model swing ready. Your swings from the same angle will compare against it.':
+      a.issues.length?`Work on first: ${a.issues[0].title}`:'Breakdown done — nothing major flagged.',5000);
     if(!state.showPose)setPose(true);
   }catch(e){
     if(e.name!=='AbortError'){r.analysisError=e.message||String(e);save(r);toast(r.analysisError,7000);console.error(e)}
@@ -984,7 +1028,8 @@ const queue={items:[],cur:null,total:0,done:0,waiters:[],
     if(!window.SwingAI){setTimeout(()=>this.pump(),1000);return}
     const r=this.cur=this.items.shift();const k=this.done+1;
     try{await analyzeRec(r,{onProgress:(f,l)=>this.banner(`Breaking down swing ${k} of ${this.total}: ${l}`,(this.done+f)/this.total)})}
-    catch(e){r.analysisError=e.message||String(e);save(r)}
+    catch(e){r.analysisError=e.message||String(e)}
+    delete r.pending;save(r);
     this.cur=null;this.done++;renderLibrary();if(state.active&&state.active.rec===r){renderReport();state.active.redraw()}
     if(!this.items.length){this.banner('',1);toast(`Range session done: ${this.done} swing${this.done>1?'s':''} broken down. Check Progress for patterns.`,6000);this.total=this.done=0}
     const w=this.waiters;this.waiters=[];w.forEach(f=>f());
@@ -1027,8 +1072,80 @@ $('#impSheet').addEventListener('click',e=>{const b=e.target.closest('[data-imp]
   if(e.target.id==='impSheet'||b)$('#impSheet').classList.remove('on');if(!b)return;
   ({mine:'fileImp',model:'fileModel',session:'fileSession'})[b.dataset.imp]&&$('#'+({mine:'fileImp',model:'fileModel',session:'fileSession'})[b.dataset.imp]).click()});
 for(const id of ['fileRec','fileImp'])$('#'+id).addEventListener('change',e=>{importFiles(e.target.files);e.target.value=''});
-$('#fileModel').addEventListener('change',e=>{importFiles(e.target.files,{isModel:true,club:''});e.target.value=''});
+$('#fileModel').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importModel(f)});
+
+/* pro / model clip: find the swing(s) in it — YouTube clips often show the swing several times, from different angles */
+let pickAbort=null;
+async function importModel(file){
+  if(!window.SwingAI){importFiles([file],{isModel:true,club:''});return}
+  const sh=$('#pickSheet');sh.classList.add('on');$('#pickTitle').textContent='Finding the swing in this clip…';
+  $('#pickGrid').innerHTML='';$('#pickHint').textContent='';$('#pickWhole').hidden=true;$('#pickBarWrap').hidden=false;$('#pickBar').style.width='0';
+  const ac=pickAbort=new AbortController();
+  let res;
+  try{res=await SwingAI.scanSession(file,{signal:ac.signal,onProgress:(f,l)=>{$('#pickBar').style.width=Math.round(f*100)+'%';$('#pickHint').textContent=l.replace('Looking for swings…','Scanning…')}})}
+  catch(e){sh.classList.remove('on');if(e.name!=='AbortError'){toast('Could not scan the clip ('+e.message+') — importing it whole.');addModel(file,null)}return}
+  if(ac.signal.aborted)return;
+  const segs=res.swings;
+  if(segs.length<=1){sh.classList.remove('on');addModel(file,segs[0]||null);return}
+  // Several swings: let the golfer choose (each labelled with the camera angle it was filmed from).
+  $('#pickBarWrap').hidden=true;$('#pickWhole').hidden=false;
+  $('#pickTitle').textContent=`This clip shows ${segs.length} swings — pick the one to use`;
+  $('#pickHint').textContent='Choose one filmed from the same angle as your own swings.';
+  const views=segs.map(g=>{const f=SwingAI.nearestFrame(res.frames,g.start+0.8,2);return f?SwingAI.checkFraming(f.lm,res.W,res.H).view:null});
+  sh._segs=segs;sh._file=file;
+  $('#pickGrid').innerHTML=segs.map((g,k)=>`<button data-pick="${k}"><img alt=""><span>#${k+1}${views[k]?' · '+(views[k]==='faceon'?'face on':'down the line'):''}</span></button>`).join('');
+  for(const [k,g] of segs.entries()){const p=await probeVideo(file,g.impact);if(ac.signal.aborted)return;
+    const img=$(`#pickGrid [data-pick="${k}"] img`);if(img&&p.thumb)img.src=p.thumb}
+}
+$('#pickSheet').addEventListener('click',e=>{const b=e.target.closest('[data-pick]');if(!b)return;const sh=$('#pickSheet');
+  if(b.dataset.pick==='cancel'){if(pickAbort)pickAbort.abort();sh.classList.remove('on');return}
+  sh.classList.remove('on');if(pickAbort)pickAbort.abort();
+  addModel(sh._file,b.dataset.pick==='whole'?null:sh._segs[+b.dataset.pick]);
+});
+async function addModel(file,seg){
+  const [r]=await importFiles([file],{isModel:true,club:'',clip:seg?{start:seg.start,end:seg.end}:null,thumbAt:seg?seg.impact:null});
+  return r;
+}
 $('#fileSession').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importSession(f)});
+
+/* backup / restore */
+const fmtMB=b=>b>=1e9?(b/1e9).toFixed(1)+' GB':Math.max(1,Math.round(b/1e6))+' MB';
+$('#moreBtn').onclick=async()=>{$('#moreSheet').classList.add('on');
+  const vids=state.recs.reduce((n,r)=>n+(r.blob?r.blob.size:0),0)+[...sessions.values()].reduce((n,x)=>n+x.blob.size,0);
+  let txt=`${state.recs.length} swing${state.recs.length===1?'':'s'} · about ${fmtMB(vids)} of video.`;
+  try{const e=await navigator.storage.estimate();if(e.quota)txt+=` This device lets SwingLab use up to ${fmtMB(e.quota)}.`}catch(_){}
+  try{if(navigator.storage.persisted&&!(await navigator.storage.persisted()))txt+=' Tip: add SwingLab to your Home Screen so your phone keeps its videos.'}catch(_){}
+  $('#storeInfo').textContent=txt};
+$('#moreSheet').addEventListener('click',async e=>{const b=e.target.closest('[data-more]');
+  if(e.target.id==='moreSheet'||b)$('#moreSheet').classList.remove('on');if(!b)return;
+  if(b.dataset.more==='backup')backupLibrary();
+  else if(b.dataset.more==='restore')$('#fileRestore').click()});
+async function backupLibrary(){
+  if(!state.recs.length){toast('Nothing to back up yet.');return}
+  const {packBackup}=await import('./js/backup.js');
+  const blob=packBackup(state.recs,[...sessions.values()]);
+  const name=`SwingLab backup ${new Date().toISOString().slice(0,10)}.swinglab`;
+  const file=new File([blob],name,{type:'application/octet-stream'});
+  // iPhone: the share sheet → "Save to Files" (or iCloud Drive). Computer: a normal download.
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);toast(`Backup saved (${fmtMB(file.size)}).`);
+}
+$('#fileRestore').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  toast('Restoring…',60000);
+  try{
+    const {unpackBackup}=await import('./js/backup.js');const b=await unpackBackup(f);
+    let added=0,skipped=0;
+    for(const x of b.sessions)if(!sessions.has(x.id)){await DB.put(x,'sessions');sessions.set(x.id,x)}
+    for(const r of b.swings){if(state.recs.some(y=>y.id===r.id)){skipped++;continue}
+      if(!r.blob&&!(r.sessionId&&sessions.has(r.sessionId))){skipped++;continue}
+      delete r.pending;await DB.put(r);state.recs.push(r);added++}
+    renderLibrary();refreshPicks();
+    toast(added?`Restored ${added} swing${added===1?'':'s'}${skipped?` (${skipped} already here)`:''}.`:`Nothing new — all ${skipped} swing${skipped===1?' is':'s are'} already here.`,5000);
+  }catch(err){toast('Restore failed: '+err.message,7000);console.error(err)}
+});
 
 /* range session: keep the long video once, find each swing in it, cut it into swing records, then break them all down */
 async function importSession(blob,opts={}){
@@ -1049,7 +1166,7 @@ async function importSession(blob,opts={}){
     $('#queueText').textContent=`Range session: cutting swing ${k+1} of ${res.swings.length}…`;
     const p=await probeVideo(blob,sw.impact);
     const rec={id:uid(),title:`Range ${niceDate(created)} · #${k+1}`,club,view:'',notes:'',created:created+k,sessionId:sid,
-      clip:{start:sw.start,end:sw.end},thumb:p.thumb,duration:sw.end-sw.start,fps:0,flip:false,drawings:[]};
+      clip:{start:sw.start,end:sw.end},clip0:{start:sw.start,end:sw.end},thumb:p.thumb,duration:sw.end-sw.start,fps:0,flip:false,drawings:[],pending:true};
     await DB.put(rec);state.recs.push(rec);recs.push(rec);
   }
   renderLibrary();refreshPicks();
@@ -1286,12 +1403,24 @@ document.addEventListener('keydown',e=>{
 window.app={importFiles,importSession,state,panes,queue,renderProgress,DB};
 if('serviceWorker' in navigator&&location.protocol!=='file:'&&!/nosw/.test(location.search))navigator.serviceWorker.register('sw.js').catch(()=>{});
 setPose(true);
-// Swings broken down by an older version: re-grade from stored tracking to add setup checks + handedness.
-function migrate(){
-  if(!window.SwingAI||!state.dbReady)return;
-  for(const r of state.recs)if(r.analysis&&!r.analysis.handed){try{r.analysis=SwingAI.regrade(r.analysis,r.analysis.view,r.club);save(r)}catch(e){console.warn(e)}}
+// After an app update: re-score stored swings from their saved tracking (no re-tracking), refresh position
+// pictures that moved, and pick up any range-session swings that were interrupted before their breakdown.
+async function migrate(){
+  if(!window.SwingAI||!state.dbReady||state.migrated)return;state.migrated=true;
+  const moved=[];
+  for(const r of state.recs){
+    const a=r.analysis;if(!a||(a.engine||1)>=SwingAI.ENGINE_VERSION)continue;
+    try{
+      const n=SwingAI.regrade(a,a.viewChoice||'auto',r.club);
+      if(PHASE_LIST.some(([id])=>Math.abs((n.phases[id]||0)-(a.phases[id]||0))>0.03))moved.push(r);
+      r.analysis=n;save(r);
+    }catch(e){console.warn('re-score failed',e)}
+  }
   for(const r of state.recs)if(r.analysis&&!r.isModel&&!modelFor(r)){autoPickModel(r);if(r.modelId)save(r)}
   panes.forEach(p=>p.redraw());renderReport();renderLibrary();
+  const left=state.recs.filter(r=>r.pending&&!r.analysis&&!r.analysisError);
+  if(left.length){toast(`Picking up ${left.length} range swing${left.length>1?'s':''} that weren't broken down yet…`,5000);queue.add(left)}
+  for(const r of moved){try{r.analysis.thumbs=await SwingAI.rebuildThumbs(blobOf(r),r.analysis);save(r);if(state.active&&state.active.rec===r)renderReport()}catch(e){console.warn(e)}}
 }
 window.addEventListener('swingai-ready',migrate);
 </script>

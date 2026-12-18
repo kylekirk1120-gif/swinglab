@@ -1,6 +1,6 @@
 // Runs MediaPipe Pose over a swing video, on the device, and hands the landmarks to the analysis engine.
 import { PoseLandmarker, FilesetResolver } from '../vendor/mediapipe/vision_bundle.mjs';
-import { analyzeFrames, PHASES, drawPose, nearestFrame, findSwings, checkFraming, compareSwings, ghostPose } from './swing-analysis.js';
+import { analyzeFrames, PHASES, drawPose, nearestFrame, findSwings, checkFraming, compareSwings, ghostPose, clipSpeedWarning, ENGINE_VERSION } from './swing-analysis.js';
 
 const WASM = new URL('../vendor/mediapipe/wasm', import.meta.url).href;
 const MODEL = new URL('../models/pose_landmarker_full.task', import.meta.url).href;
@@ -17,6 +17,17 @@ function getLandmarker() {
     try { return await make('GPU'); } catch (e) { console.warn('GPU pose failed, using CPU', e); return await make('CPU'); }
   })().catch(e => { landmarkerP = null; throw e; });
   return landmarkerP;
+}
+
+// The tracker follows a body from one frame to the next, so two videos fed to it at once corrupt each other's
+// results. Every job that uses it takes its turn.
+let queueTail = Promise.resolve(), busy = 0;
+function exclusive(fn, progress) {
+  if (busy && progress) progress(0, 'Waiting for the other breakdown to finish…');
+  busy++;
+  const run = queueTail.then(fn);
+  queueTail = run.catch(() => {}).finally(() => busy--);
+  return run;
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -43,7 +54,8 @@ async function seek(v, t) {
  * opts: { fps, view ('auto'|'faceon'|'dtl'), club, clip:{start,end} (part of a longer video), onProgress(fraction, label), signal }
  * returns analysis object to store on the swing record.
  */
-export async function analyzeSwing(blob, opts = {}) {
+export function analyzeSwing(blob, opts = {}) { return exclusive(() => analyzeSwingNow(blob, opts), opts.onProgress); }
+async function analyzeSwingNow(blob, opts) {
   const progress = opts.onProgress || (() => {});
   const check = () => { if (opts.signal && opts.signal.aborted) throw new DOMException('Cancelled', 'AbortError'); };
   progress(0, 'Loading body tracking…');
@@ -109,20 +121,8 @@ export async function analyzeSwing(blob, opts = {}) {
     const result = analyzeFrames(all, W, H, opts.view || 'auto', { club: opts.club });
     if (result.error) throw new Error(result.error);
 
-    // Thumbnails of each position with the skeleton drawn on.
     progress(0.92, 'Building your report…');
-    const thumbs = {};
-    const th = 220, tw = Math.round(th * W / H);
-    const c = document.createElement('canvas'); c.width = tw; c.height = th;
-    const x = c.getContext('2d');
-    for (const ph of PHASES) {
-      const t = result.phases[ph.id];
-      await seek(v, t);
-      x.drawImage(v, 0, 0, tw, th);
-      const f = nearestFrame(all, t, 0.2);
-      if (f) drawPose(x, f.lm, tw, th, 2);
-      thumbs[ph.id] = c.toDataURL('image/jpeg', 0.72);
-    }
+    const thumbs = await thumbsFrom(v, all, result.phases, W, H);
     progress(1, 'Done');
     return { v: 1, createdAt: Date.now(), W, H, fps, viewChoice: opts.view || 'auto', frames: all, thumbs, ...result };
   } finally {
@@ -130,10 +130,44 @@ export async function analyzeSwing(blob, opts = {}) {
   }
 }
 
-/** Re-grade stored frames with a different camera view (no re-tracking needed). */
+/** Pictures of each position with the skeleton drawn on. */
+async function thumbsFrom(v, frames, phases, W, H) {
+  const thumbs = {};
+  const th = 220, tw = Math.round(th * W / H);
+  const c = document.createElement('canvas'); c.width = tw; c.height = th;
+  const x = c.getContext('2d');
+  for (const ph of PHASES) {
+    const t = phases[ph.id];
+    await seek(v, t);
+    x.drawImage(v, 0, 0, tw, th);
+    const f = nearestFrame(frames, t, 0.2);
+    if (f) drawPose(x, f.lm, tw, th, 2);
+    thumbs[ph.id] = c.toDataURL('image/jpeg', 0.72);
+  }
+  return thumbs;
+}
+
+/** Rebuild the position pictures after re-scoring moved a position (no tracking needed). */
+export async function rebuildThumbs(blob, analysis) {
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  v.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.appendChild(v);
+  const url = URL.createObjectURL(blob);
+  try {
+    v.src = url;
+    await once(v, 'loadeddata', 15000);
+    if (v.duration === Infinity) { v.currentTime = 1e101; await once(v, 'durationchange').catch(() => {}); }
+    return await thumbsFrom(v, analysis.frames, analysis.phases, analysis.W, analysis.H);
+  } finally {
+    URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); v.remove();
+  }
+}
+
+/** Re-grade stored frames (new camera view, club, or a newer engine) — no re-tracking needed. */
 export function regrade(analysis, view, club = analysis.club) {
   const r = analyzeFrames(analysis.frames, analysis.W, analysis.H, view, { club });
-  if (r.error) return analysis;
+  if (r.error) return { ...analysis, engine: ENGINE_VERSION };
   return { ...analysis, ...r, viewChoice: view };
 }
 
@@ -141,7 +175,8 @@ export function regrade(analysis, view, club = analysis.club) {
  * Range session: scan a long recording and return each full swing as {start, end, impact}.
  * Samples about 7 times a second (enough to see each swing's shape), so a 5-minute session is ~2000 frames.
  */
-export async function scanSession(blob, opts = {}) {
+export function scanSession(blob, opts = {}) { return exclusive(() => scanSessionNow(blob, opts), opts.onProgress); }
+async function scanSessionNow(blob, opts) {
   const progress = opts.onProgress || (() => {});
   const check = () => { if (opts.signal && opts.signal.aborted) throw new DOMException('Cancelled', 'AbortError'); };
   progress(0, 'Loading body tracking…');
@@ -179,4 +214,4 @@ export async function liveTracker() {
   return v => { if (!v.videoWidth || v.readyState < 2) return null; ts += 40; const r = lm.detectForVideo(v, ts); const p = r && r.landmarks && r.landmarks[0]; return p ? p.map(q => [q.x, q.y, q.visibility ?? 1]) : null; };
 }
 
-export { drawPose, nearestFrame, PHASES, checkFraming, compareSwings, ghostPose };
+export { drawPose, nearestFrame, PHASES, checkFraming, compareSwings, ghostPose, clipSpeedWarning, ENGINE_VERSION };

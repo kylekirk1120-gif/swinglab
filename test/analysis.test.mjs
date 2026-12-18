@@ -1,6 +1,6 @@
 // Run: node test/analysis.test.mjs
 import assert from 'node:assert/strict';
-import { analyzeFrames, compareSwings, ghostPose, findSwings, checkFraming } from '../js/swing-analysis.js';
+import { analyzeFrames, compareSwings, ghostPose, findSwings, checkFraming, clipSpeedWarning, ENGINE_VERSION } from '../js/swing-analysis.js';
 import { makeSwing } from './synth.mjs';
 
 let pass = 0, fail = 0;
@@ -238,6 +238,46 @@ test('range session at a slow 8 fps live sampling still finds the swings', () =>
   for (let k = 0; k < 3; k++) for (const f of s.frames) if (Math.round(f.t * 60) % 7 === 0) frames.push({ t: k * 5 + f.t, lm: f.lm });
   assert.equal(findSwings(frames, 1000, 1000).length, 3);
 });
+
+console.log('Pro clip speed');
+test('normal clip: no speed warning; analysis stamped with engine version', () => {
+  const { a } = run({}); assert.equal(clipSpeedWarning(a), null); assert.equal(a.engine, ENGINE_VERSION);
+});
+test('slow-motion that starts at the top (downswing slowed 4x) is flagged', () => {
+  const { a } = run({ back: 0.9, down: 1.2 }); assert.match(clipSpeedWarning(a) || '', /speed seems to change/);
+});
+test('uniform slow motion (everything 4x slower) is not flagged', () => {
+  const { a } = run({ back: 3.6, down: 1.2 }); assert.equal(clipSpeedWarning(a), null);
+});
+
+test('a 4x slow-motion swing (all of it) finds the same positions, scaled', () => {
+  const { a } = run({ back: 3.6, down: 1.2 }); assert.ok(!a.error, a.error);
+  near(a.phases.top, 0.6 + 3.6, 0.1, 'top'); near(a.phases.impact, 0.6 + 4.8, 0.35, 'impact'); // 4x the real-time tolerance
+});
+test('swing finder cuts a slow-motion pro clip shown twice', () => {
+  const s = makeSwing({ back: 3.6, down: 1.2, dropArms: true }); const end = s.frames[s.frames.length - 1].t + 0.5;
+  const frames = []; for (const k of [0, 1]) for (const f of s.frames) if (Math.round(f.t * 60) % 9 === 0) frames.push({ t: k * end + f.t, lm: f.lm });
+  const segs = findSwings(frames, 1000, 1000); assert.equal(segs.length, 2, JSON.stringify(segs));
+  near(segs[0].impact, 5.4, 0.2, 'impact 1'); near(segs[1].impact, end + 5.4, 0.2, 'impact 2');
+});
+
+console.log('Backup');
+const { packBackup, unpackBackup } = await import('../js/backup.js');
+await (async () => {
+  const v1 = new Blob(['video-one-bytes'], { type: 'video/mp4' }), v2 = new Blob(['session-video-bytes-longer'], { type: 'video/webm' });
+  const swings = [{ id: 'a', title: 'Swing A', blob: v1, analysis: { x: 1 } }, { id: 'b', title: 'Range #1', sessionId: 's1', clip: { start: 1, end: 3 } }];
+  const out = await unpackBackup(packBackup(swings, [{ id: 's1', created: 5, blob: v2 }]));
+  test('backup round-trips swings, sessions and video bytes', async () => {});
+  try {
+    assert.equal(out.swings.length, 2); assert.equal(out.sessions.length, 1);
+    assert.equal(await out.swings[0].blob.text(), 'video-one-bytes'); assert.equal(out.swings[0].blob.type, 'video/mp4');
+    assert.equal(out.swings[1].blob, undefined); assert.deepEqual(out.swings[1].clip, { start: 1, end: 3 });
+    assert.equal(await out.sessions[0].blob.text(), 'session-video-bytes-longer'); assert.deepEqual(out.swings[0].analysis, { x: 1 });
+    console.log('  ok   backup contents verified');
+  } catch (e) { fail++; console.log('  FAIL backup contents', e.message); }
+  try { await unpackBackup(new Blob(['not a backup at all'])); fail++; console.log('  FAIL accepted a non-backup'); }
+  catch (e) { assert.match(e.message, /isn't a SwingLab backup/); console.log('  ok   rejects other files'); }
+})();
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

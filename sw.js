@@ -1,7 +1,7 @@
 // Offline support: keep the app's own files cached so SwingLab opens at the range with no signal.
 // Bump VERSION whenever an app file changes, so phones pick up the new copy.
 // The body-tracking engine is big (~25 MB) and rarely changes, so it lives in its own cache: bump ENGINE only when it changes.
-const VERSION = 'swinglab-v5';
+const VERSION = 'swinglab-v6';
 const ENGINE = 'swinglab-engine-v1';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   './js/pose.js', './js/swing-analysis.js', './js/backup.js'];
@@ -10,7 +10,7 @@ const ENGINE_FILES = ['./vendor/mediapipe/vision_bundle.mjs', './vendor/mediapip
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
-    await (await caches.open(VERSION)).addAll(FILES);
+    await (await caches.open(VERSION)).addAll(FILES.map(f => new Request(f, { cache: 'reload' }))); // skip the browser's own cache, or an old script can be saved as new
     // Fetch the engine in the background; a failure here must not block the app from installing.
     const ec = await caches.open(ENGINE);
     for (const f of ENGINE_FILES) if (!(await ec.match(f))) ec.add(f).catch(() => {});

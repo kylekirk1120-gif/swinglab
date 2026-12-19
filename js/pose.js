@@ -30,6 +30,25 @@ function exclusive(fn, progress) {
   return run;
 }
 
+// Small still pictures of the swing, kept beside the tracking. Some phones show a paused video as a black box;
+// the player falls back to these so there is always a picture under the body lines.
+function stillMaker(v) {
+  const k = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+  const x = c.getContext('2d'), out = [];
+  return {
+    async add(t) {
+      x.drawImage(v, 0, 0, c.width, c.height);
+      // toDataURL, not toBlob: toBlob waits for an idle moment, which made each picture take ~90 ms instead of ~5.
+      const b = atob(c.toDataURL('image/jpeg', 0.75).split(',')[1]), u = new Uint8Array(b.length);
+      for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      const blob = new Blob([u], { type: 'image/jpeg' });
+      const s = { t, blob }; out.push(s); return s;
+    },
+    list: () => out.sort((a, b) => a.t - b.t)
+  };
+}
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function once(el, ev, ms = 8000) {
   return new Promise((res, rej) => {
@@ -78,8 +97,9 @@ async function analyzeSwingNow(blob, opts) {
     const fps = opts.fps || 30;
     const frames = new Map();
     let done = 0, total = 1;
+    const stills = stillMaker(v);
 
-    const sample = async t => {
+    const sample = async (t, still) => {
       t = Math.max(c0, Math.min(dur - 0.001, t));
       if (frames.has('q' + Math.round(t * 1000))) return;
       check();
@@ -90,6 +110,7 @@ async function analyzeSwingNow(blob, opts) {
       // the golfer standing still, which would confuse the swing timing. Keep one sample per real frame.
       const ft = mt != null && isFinite(mt) ? mt : v.currentTime;
       if (mt != null && frames.has(Math.round(ft * 1000))) return;
+      if (still) await stills.add(ft);
       ts += 40; // VIDEO mode needs increasing timestamps
       const r = lm.detectForVideo(v, ts);
       const pts = r && r.landmarks && r.landmarks[0];
@@ -101,7 +122,7 @@ async function analyzeSwingNow(blob, opts) {
     const coarseStep = Math.max(0.1, (dur - c0) / 120);
     const coarse = []; for (let t = c0; t < dur; t += coarseStep) coarse.push(t);
     total = coarse.length;
-    for (const t of coarse) { await sample(t); progress(0.05 + 0.35 * done / total, 'Finding your swing…'); }
+    for (const [k, t] of coarse.entries()) { await sample(t, k % 2 === 0); progress(0.05 + 0.35 * done / total, 'Finding your swing…'); }
     if (list().length < 5) throw new Error('No golfer found in this video. Make sure your whole body is in frame.');
 
     // Pass 2: every frame (up to ~200) through the swing itself.
@@ -115,7 +136,8 @@ async function analyzeSwingNow(blob, opts) {
     const step = Math.max(1 / fps, (a1 - a0) / 200);
     const dense = []; for (let t = a0; t <= a1; t += step) dense.push(t);
     done = 0; total = dense.length;
-    for (const t of dense) { await sample(t); progress(0.4 + 0.5 * done / total, 'Tracking your body through the swing…'); }
+    const every = Math.ceil(dense.length / 100);
+    for (const [k, t] of dense.entries()) { await sample(t, k % every === 0); progress(0.4 + 0.5 * done / total, 'Tracking your body through the swing…'); }
 
     const all = list();
     const result = analyzeFrames(all, W, H, opts.view || 'auto', { club: opts.club });
@@ -124,7 +146,7 @@ async function analyzeSwingNow(blob, opts) {
     progress(0.92, 'Building your report…');
     const thumbs = await thumbsFrom(v, all, result.phases, W, H);
     progress(1, 'Done');
-    return { v: 1, createdAt: Date.now(), W, H, fps, viewChoice: opts.view || 'auto', frames: all, thumbs, ...result };
+    return { v: 1, createdAt: Date.now(), W, H, fps, viewChoice: opts.view || 'auto', frames: all, thumbs, ...result, stills: stills.list() };
   } finally {
     URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); v.remove();
   }
@@ -159,6 +181,29 @@ export async function rebuildThumbs(blob, analysis) {
     await once(v, 'loadeddata', 15000);
     if (v.duration === Infinity) { v.currentTime = 1e101; await once(v, 'durationchange').catch(() => {}); }
     return await thumbsFrom(v, analysis.frames, analysis.phases, analysis.W, analysis.H);
+  } finally {
+    URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); v.remove();
+  }
+}
+
+/** Still pictures for a swing that was broken down before they were kept (no tracking needed). */
+export async function buildStills(blob, analysis, onStill) {
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  v.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.appendChild(v);
+  const url = URL.createObjectURL(blob);
+  try {
+    v.src = url;
+    await once(v, 'loadeddata', 15000);
+    if (v.duration === Infinity) { v.currentTime = 1e101; await once(v, 'durationchange').catch(() => {}); }
+    // The six positions first, then the gaps between them, coarse to fine, so the pictures are useful right away.
+    const f = analysis.frames, n = Math.ceil(f.length / 100), stills = stillMaker(v), seen = new Set(), order = [];
+    const want = t => { const k = Math.round(t * 1000); if (!seen.has(k)) { seen.add(k); order.push(t); } };
+    Object.values(analysis.phases).forEach(want);
+    for (const step of [16, 8, 4, 2, 1]) for (let k = 0; k < f.length; k += n * step) want(f[k].t);
+    for (const t of order) { await seek(v, t); const s = await stills.add(t); if (s && onStill) onStill(s); }
+    return stills.list();
   } finally {
     URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); v.remove();
   }

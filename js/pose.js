@@ -146,13 +146,13 @@ async function analyzeSwingNow(blob, opts) {
     progress(0.92, 'Building your report…');
     const thumbs = await thumbsFrom(v, all, result.phases, W, H);
     progress(1, 'Done');
-    return { v: 1, createdAt: Date.now(), W, H, fps, viewChoice: opts.view || 'auto', frames: all, thumbs, ...result, stills: stills.list() };
+    return { v: 1, createdAt: Date.now(), W, H, fps, viewChoice: opts.view || 'auto', frames: all, thumbs, clean: true, ...result, stills: stills.list() };
   } finally {
     URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); v.remove();
   }
 }
 
-/** Pictures of each position with the skeleton drawn on. */
+/** Pictures of each position (no body lines: they hide the golfer). */
 async function thumbsFrom(v, frames, phases, W, H) {
   const thumbs = {};
   const th = 220, tw = Math.round(th * W / H);
@@ -162,8 +162,6 @@ async function thumbsFrom(v, frames, phases, W, H) {
     const t = phases[ph.id];
     await seek(v, t);
     x.drawImage(v, 0, 0, tw, th);
-    const f = nearestFrame(frames, t, 0.2);
-    if (f) drawPose(x, f.lm, tw, th, 2);
     thumbs[ph.id] = c.toDataURL('image/jpeg', 0.72);
   }
   return thumbs;

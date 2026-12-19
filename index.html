@@ -68,9 +68,26 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .float{position:absolute;left:8px;right:8px;bottom:8px;display:flex;justify-content:space-between;gap:6px;z-index:2;pointer-events:none}
 .float button{pointer-events:auto;background:rgba(15,20,18,.78);padding:8px 12px;font-size:13px;font-weight:600}
 .float button.on{border-color:var(--accent);color:var(--accent);background:rgba(15,20,18,.78)}
-.cap{position:absolute;left:0;right:0;top:0;z-index:3;min-height:47px;background:#2a2716;border-left:4px solid #ffd400;padding:6px 12px;font-size:13px;line-height:1.35;pointer-events:none}
-.cap[hidden]{display:none}.float[hidden]{display:none}
-.cap b{display:block}
+.float[hidden],.cap[hidden]{display:none}
+/* checkpoint card: pops up on the video when it stops at a position */
+.cap{--c:var(--accent);position:absolute;left:4px;right:4px;top:3px;max-width:440px;margin:0 auto;z-index:3;background:#141b18;border:2px solid var(--c);border-radius:12px;padding:6px 10px 8px;font-size:13px;line-height:1.3;overflow:hidden;animation:pop .22s ease-out}
+.cap.warn{--c:#ffb224}.cap.bad{--c:#ff6b6f}
+.cap .ck{display:flex;align-items:center;gap:9px}
+.cap .ck>div{flex:1;min-width:0}
+.cap .ck small{display:block;font-size:11px;color:var(--muted);line-height:1.2}
+.cap button{padding:6px 10px;font-size:12px;font-weight:600;flex:none}
+.cap .ch{display:block;font-size:17px;font-weight:700;line-height:1.2}
+.cap .mk{width:28px;height:28px;font-size:17px;font-style:normal}
+.cap .cd{margin-top:4px}
+.cap .cb{display:flex;gap:8px;margin-top:8px}
+.cap .cb button{flex:1;padding:9px 8px;font-size:14px}
+.cap .tm{position:absolute;left:0;bottom:0;height:3px;background:var(--c);animation:count linear forwards}
+#work.compare .cap .cd{display:none}
+#work.compare .cap .ch{font-size:15px}
+@keyframes pop{from{opacity:0;transform:scale(.94)}}
+@keyframes count{from{width:100%}to{width:0}}
+@media (prefers-reduced-motion:reduce){.cap{animation:none}}
+#work.compare .guideBtn,.guideBtn[hidden]{display:none}
 #linkBtn{display:none;flex:0 0 auto;padding:8px 10px}
 #work.compare #linkBtn{display:block}
 .panes{flex:1;min-width:0;min-height:0;display:flex;gap:8px;padding:8px}
@@ -307,7 +324,7 @@ header{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(s
       <label class="f">Camera view<select id="dView">
         <option value="">—</option><option>Down the line</option><option>Face on</option><option>Other</option>
       </select></label>
-      <div class="row"><button id="mirrorBtn">⇋ Mirror the video</button></div>
+      <div class="row"><button id="mirrorBtn">⇋ Mirror the video</button><button class="poseBtn" id="poseBtn">Body lines</button></div>
       <div class="sec">Trim</div>
       <div class="row"><button id="trimStart" title="Start the swing at the current frame">Start here</button><button id="trimEnd" title="End the swing at the current frame">End here</button><button id="trimReset">Reset</button></div>
       <div class="hint" id="trimInfo"></div>
@@ -374,11 +391,11 @@ header{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(s
     </div>
     <div class="stage">
       <div class="wrap"><video playsinline muted preload="auto" loop></video><canvas class="pic"></canvas><canvas class="draw"></canvas></div>
-      <div class="float"><button class="poseBtn" title="Show or hide the body lines">Body lines</button><button class="drawBtn" title="Draw on the video">✎ Draw</button></div>
+      <div class="float"><button class="guideBtn" title="Stop at each position and say how it looks">✓ Checkpoints</button><span></span><button class="drawBtn" title="Draw on the video">✎ Draw</button></div>
       <div class="empty">Choose a swing above</div>
       <div class="busy" hidden><div class="bl">Starting…</div><div class="bar"><i></i></div></div>
     </div>
-    <div class="cap" hidden></div>
+    <div class="cap" hidden role="status"></div>
     <div class="ctrls">
       <button class="back" title="Back one frame (←)"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/><path d="M6 6v12"/></svg></button>
       <button class="play" title="Play / pause (Space)"></button>
@@ -417,7 +434,7 @@ const TOOLS=[
   {id:'free',key:'f',label:'Pen (F)',svg:'<path d="M4 17c3-7 5 1 8-4s5-6 8-4"/>'}
 ];
 
-const state={tool:'line',color:COLORS[0],mode:'single',linked:false,active:null,recs:[],showPose:true};
+const state={tool:'line',color:COLORS[0],mode:'single',linked:false,active:null,recs:[],showPose:false,guide:localStorage.getItem('checkpoints')!=='off'};
 
 /* ---------- storage ---------- */
 // Swings live in 'swings'. A range session's long video lives once in 'sessions'; each swing found in it
@@ -589,7 +606,11 @@ class Pane{
     v.addEventListener('error',()=>{if(this.rec&&v.getAttribute('src')){this.emptyEl.textContent="This browser can't play this video's format.";this.emptyEl.hidden=false}});
     this.pick.addEventListener('change',()=>{const r=state.recs.find(x=>x.id===this.pick.value);r?this.load(r):this.unload()});
     $('.flipBtn',el).onclick=()=>{if(!this.rec)return;this.rec.flip=!this.rec.flip;this.applyFlip();save(this.rec)};
-    $('.poseBtn',el).onclick=()=>setPose(!state.showPose);
+    $('.guideBtn',el).onclick=()=>{setGuide(!state.guide);toast(state.guide?'The video will stop at each position and tell you how it looks.':'The video will play straight through.')};
+    this.capEl.onclick=e=>{const b=e.target.closest('button');if(!b)return;const c=b.dataset.c;
+      if(c==='hold')this.hold();else if(c==='next'||c==='replay')togglePlay(this);
+      else if(c==='fix'){setTab('report');const f=$('#reportTab .fix');if(f)f.scrollIntoView({behavior:'smooth',block:'start'})}};
+    v.addEventListener('ended',()=>{if(this.tour)this.reach()});
     $('.drawBtn',el).onclick=()=>{setActive(this);setDraw(!state.drawing)};
     $('.back',el).onclick=()=>stepAll(this,-1);
     $('.fwd',el).onclick=()=>stepAll(this,1);
@@ -608,7 +629,7 @@ class Pane{
     this.cb=(now,md)=>{
       if(!v.paused&&this.lastMT!=null){const d=md.mediaTime-this.lastMT;
         if(d>0.002&&d<0.25&&d<this.minD){this.minD=d;if(!this.probing)this.computeFps()}}
-      this.lastMT=md.mediaTime;this.paint(false);this.rvfc=v.requestVideoFrameCallback(this.cb);
+      this.lastMT=md.mediaTime;this.paint(false);this.tick(md.mediaTime);this.rvfc=v.requestVideoFrameCallback(this.cb);
     };
     if(v.requestVideoFrameCallback)this.rvfc=v.requestVideoFrameCallback(this.cb);
     this.updateUI();
@@ -620,7 +641,7 @@ class Pane{
   get c1(){const d=this.video.duration;return this.rec&&this.rec.clip?Math.min(this.rec.clip.end,isFinite(d)?d:1e9):(isFinite(d)?d:0)}
   load(rec,autoFlip=false){
     const v=this.video;
-    this.rec=rec;this.autoFlip=autoFlip;v.loop=!rec.clip;this.sel=null;this.draft=null;this.drag=null;this.hist=[];
+    this.rec=rec;this.tour=null;this.autoFlip=autoFlip;v.loop=!rec.clip;if(rec.analysis)setTimeout(()=>cleanPictures(this,rec),1500);this.sel=null;this.draft=null;this.drag=null;this.hist=[];
     this.detected=0;this.minD=Infinity;this.lastMT=null;this.probing=false;
     this.pick.value=rec.id;this.emptyEl.hidden=true;
     v.classList.toggle('flip',this.flip);
@@ -662,7 +683,7 @@ class Pane{
     this.fpsSel.value=this.rec&&this.rec.fps?String(this.rec.fps):'auto';
   }
   updateUI(){
-    const v=this.video,t=v.currentTime||0,c0=this.c0,c1=this.c1;
+    const v=this.video;this.tick(v.currentTime||0);const t=v.currentTime||0,c0=this.c0,c1=this.c1;
     // A swing cut from a range session plays (and loops) only its own part of the long video.
     if(this.rec&&this.rec.clip&&!this.probing&&!this.fixingDur&&c1>c0){
       if(t>=c1-0.01&&!v.paused){v.currentTime=c0;return}
@@ -735,9 +756,63 @@ class Pane{
     const v=this.video;v.muted=true;try{await v.play();v.pause()}catch(e){}
     v.currentTime=t;
   }
-  caption(html,at,focus){this.capAt=html?at:null;this.focus=html?focus:null;this.capEl.hidden=!html;if(html)this.capEl.innerHTML=html;this.redraw()}
+  caption(html,at,focus,status='good'){
+    clearTimeout(this.capTimer);this.capTimer=null;this.capN=(this.capN||0)+1;
+    this.capAt=html?at:null;this.focus=html?focus:null;this.focusColor=status==='bad'?'#ff6b6f':'#ffb224';
+    const c=this.capEl;c.hidden=!html;c.className='cap '+status;c.innerHTML=html||'';
+    $('.float',this.el).hidden=!!html||!!this.busy;this.redraw();
+  }
+  /* ---- checkpoints: the video plays, stops at each position, says how it looks, and carries on ---- */
+  stops(){const a=this.rec.analysis;return PHASE_LIST.filter(([id])=>id==='finish'||a.metrics.some(m=>m.phase===id)).map(([id,name])=>({id,name,t:a.phases[id]}))}
+  get guided(){return state.guide&&state.mode!=='compare'&&!state.drawing&&!this.busy&&!!(this.rec&&this.rec.analysis)}
+  guide(){
+    const v=this.video,s=this.stops(),t=v.currentTime,shown=this.capAt!=null&&Math.abs(t-this.capAt)<0.05;
+    let k=s.findIndex(x=>x.t>(shown?t+0.03:t-0.03));
+    if(k<0){
+      if(shown&&!this.summed){this.summary();return}
+      k=0;v.currentTime=Math.max(this.c0,s[0].t-0.4);
+    }
+    this.tour={s,k};v.loop=false;this.resume();
+  }
+  resume(){
+    // Muted: phones only let a page restart a video by itself when it has no sound.
+    const v=this.video,n=this.capN;v.muted=true;
+    // A stop right at the start can put up its card before play() reports back: only clear the card that was there before.
+    v.play().then(()=>{if(this.capN===n)this.caption(null)}).catch(()=>{if(this.capN===n)this.hold()});
+  }
+  tick(t){
+    const g=this.tour,v=this.video;if(!g||this.probing||v.paused||v.seeking)return;
+    const s=g.s[g.k];if(s&&(t>=s.t-0.005||t>=this.c1-0.02))this.reach();
+  }
+  reach(){
+    const g=this.tour,s=g.s[g.k];if(!s)return;g.k++;
+    this.video.pause();this.video.currentTime=s.t;
+    if(this.rec.analysis.metrics.some(m=>m.phase===s.id))this.check(s.id,{auto:true});else this.summary();
+  }
+  hold(){clearTimeout(this.capTimer);this.capTimer=null;const b=$('[data-c=hold]',this.capEl),m=$('.tm',this.capEl);if(b){b.dataset.c='next';b.textContent='▶ Continue'}if(m)m.remove()}
+  check(id,{metric,auto}={}){
+    const a=this.rec.analysis,t=a.phases[id],all=a.metrics.filter(m=>m.phase===id),rank={bad:0,warn:1,good:2},s=this.stops();
+    const name=PHASE_LIST.find(x=>x[0]===id)[1],n=s.findIndex(x=>x.id===id)+1;
+    const ms=metric?all.filter(m=>m.id===metric):[...all].sort((x,y)=>rank[x.status]-rank[y.status]),top=ms[0];this.summed=false;
+    if(!top){this.caption(null);return}
+    const off=ms.filter(m=>m.status!=='good'),it=top.status!=='good'&&a.issues.find(x=>x.metric===top.id);
+    const head=off.length?plain(top,a):metric?plain(top,a):'Good position';
+    const body=off.length?(it?it.what:`You: ${top.display}. Goal: ${top.target}.`)+(off.length>1?` Also: ${off.slice(1).map(m=>plain(m,a).toLowerCase()).join(', ')}.`:'')
+      :metric?`You: ${top.display}. Goal: ${top.target}.`:ms.slice(0,2).map(m=>plain(m,a)).join(' · ');
+    const ms_=off.length?5000:2800,f=off.length?FOCUS[top.id]:null;
+    this.caption(`<div class="ck"><i class="mk ${top.status}">${MARK[top.status]}</i><div><small>${name}${n?` · ${n} of ${s.length}`:''}</small><span class="ch">${esc(head)}</span></div>
+      ${state.mode==='compare'?'':`<button data-c="${auto?'hold':'next'}">${auto?'❚❚ Hold':'▶ Continue'}</button>`}</div><div class="cd">${esc(body)}</div>${auto?`<i class="tm" style="animation-duration:${ms_}ms"></i>`:''}`,
+      t,f==='arm'?(a.handed==='left'?[14]:[13]):f,top.status);
+    if(auto)this.capTimer=setTimeout(()=>{if(this.tour&&this.tour.k<this.tour.s.length)this.resume();else this.summary()},ms_);
+  }
+  summary(){
+    const a=this.rec.analysis,g=a.metrics.filter(m=>m.status==='good').length,it=a.issues[0];this.summed=true;this.tour=null;
+    this.caption(`<div class="ck"><div><small>That's your swing</small><span class="ch">${g} of ${a.metrics.length} checks look good</span></div></div>
+      <div class="cd">${it?`Work on this first: <b>${esc(it.title)}</b>`:'Nothing major to fix from this angle.'}</div>
+      <div class="cb"><button data-c="replay">↻ Replay</button>${it?'<button class="primary" data-c="fix">How to fix it</button>':''}</div>`,this.video.currentTime);
+  }
   showBusy(){
-    const b=$('.busy',this.el);b.hidden=!this.busy;$('.float',this.el).hidden=!!this.busy;
+    const b=$('.busy',this.el);b.hidden=!this.busy;$('.float',this.el).hidden=!!this.busy||this.capAt!=null;
     if(this.busy){$('.bl',b).textContent=this.busy.label;$('.bar i',b).style.width=Math.round(this.busy.frac*100)+'%'}
   }
   step(dir){
@@ -769,7 +844,7 @@ class Pane{
     }
     if(this.focus&&a&&window.SwingAI){
       const f=SwingAI.nearestFrame(a.frames,this.capAt,0.2);
-      if(f){x.save();x.strokeStyle='#ffd400';x.lineWidth=this.lw*1.4;x.shadowColor='#000';x.shadowBlur=6;
+      if(f){x.save();x.strokeStyle=this.focusColor;x.lineWidth=this.lw*1.6;x.shadowColor='#000';x.shadowBlur=6;
         for(const j of this.focus){const l=f.lm[j];if(!l)continue;x.beginPath();x.arc((this.flip?1-l[0]:l[0])*this.W,l[1]*this.H,Math.min(this.W,this.H)*.045,0,Math.PI*2);x.stroke()}
         x.restore()}
     }
@@ -868,11 +943,13 @@ function targets(p){return state.mode==='compare'&&state.linked?panes.filter(x=>
 function togglePlay(p){
   const ts=targets(p).filter(x=>x.rec);ts.forEach(x=>x.stopProbe(false));
   const playing=ts.some(x=>!x.video.paused);
-  ts.forEach(x=>{if(playing)x.video.pause();else{x.caption(null);x.video.muted=false;x.video.play().catch(()=>{x.video.muted=true;x.video.play().catch(()=>{})})}});
+  if(!playing&&ts.length===1&&p.guided){p.guide();return}
+  ts.forEach(x=>{if(playing)x.video.pause();else{x.tour=null;x.video.loop=!x.rec.clip;x.caption(null);x.video.muted=false;x.video.play().catch(()=>{x.video.muted=true;x.video.play().catch(()=>{})})}});
 }
 function stepAll(p,n){targets(p).forEach(x=>x.step(n))}
 function scrubAll(p,t){
   const d=t-p.video.currentTime;p.video.currentTime=t;
+  if(p.tour){const k=p.tour.s.findIndex(x=>x.t>t);p.tour.k=k<0?p.tour.s.length:k}
   for(const o of targets(p))if(o!==p&&isFinite(o.video.duration))o.video.currentTime=clamp(o.video.currentTime+d,0,o.video.duration);
 }
 function speedAll(p,r){targets(p).forEach(x=>{x.speedSel.value=String(r);x.video.playbackRate=r;x.video.defaultPlaybackRate=r})}
@@ -920,7 +997,7 @@ function setDraw(on){
   if(on&&!(state.active&&state.active.rec)){toast('Choose a swing first.');return}
   state.drawing=on;$('#work').classList.toggle('drawing',on);
   document.querySelectorAll('.drawBtn').forEach(b=>{b.classList.toggle('on',on);b.textContent=on?'✓ Done':'✎ Draw'});
-  panes.forEach(p=>{p.draft=null;p.sel=null;if(on)p.video.pause();p.redraw()});
+  panes.forEach(p=>{p.draft=null;p.sel=null;if(on){p.video.pause();p.caption(null)}p.redraw()});
 }
 function setLink(on){state.linked=on;const b=$('#linkBtn');if(b)b.classList.toggle('on',on)}
 
@@ -971,6 +1048,7 @@ function setClip(r,clip){
   for(const x of panes)if(x.rec===r){x.video.loop=!r.clip;x.updateUI();x.redraw()}
   updateDetails();renderLibrary();
 }
+$('#poseBtn').onclick=()=>setPose(!state.showPose);
 $('#mirrorBtn').onclick=()=>{const p=state.active,r=p&&p.rec;if(!r)return;r.flip=!r.flip;p.applyFlip();save(r)};
 $('#trimStart').onclick=()=>{const p=state.active,r=p&&p.rec;if(!r)return;const t=p.video.currentTime;
   const end=r.clip?r.clip.end:(isFinite(p.video.duration)?p.video.duration:r.duration);setClip(r,{start:t,end:Math.max(end,t)})};
@@ -991,6 +1069,7 @@ function setTab(name){
 $('.dtabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.tab)setTab(b.dataset.tab)});
 function openReport(){setTab('report');$('#details').scrollTop=0}
+function setGuide(on){state.guide=on;localStorage.setItem('checkpoints',on?'on':'off');document.querySelectorAll('.guideBtn').forEach(b=>{b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)})}
 function setPose(on){state.showPose=on;document.querySelectorAll('.poseBtn').forEach(b=>b.classList.toggle('on',on));panes.forEach(p=>p.redraw())}
 
 // Which body parts each check is about (circled on the video by "Show me").
@@ -1000,10 +1079,8 @@ function jumpPhase(id,metric){
   const p=state.active;if(!p)return;
   const ts=targets(p).filter(x=>x.rec&&x.rec.analysis);
   if(!ts.length){toast('Break down this swing first.');return}
-  for(const x of ts){x.stopProbe(false);x.video.pause();x.caption(null);x.video.currentTime=x.rec.analysis.phases[id]}
-  const a=p.rec&&p.rec.analysis,m=metric&&a&&a.metrics.find(q=>q.id===metric);
-  if(m){const f=FOCUS[m.id];
-    p.caption(`<b>${esc(plain(m,a))}</b>You: ${esc(m.display)} · Goal: ${esc(m.target)}`,a.phases[id],f==='arm'?(a.handed==='left'?[14]:[13]):f)}
+  for(const x of ts){x.stopProbe(false);x.tour=null;x.video.pause();x.caption(null);x.video.currentTime=x.rec.analysis.phases[id]}
+  if(p.rec&&p.rec.analysis&&(metric||state.mode!=='compare'))p.check(id,{metric});
   markPos();
 }
 
@@ -1041,6 +1118,14 @@ function issueCard(it,a,main){
     <div class="stepbox"><b>Try this drill</b>${esc(it.drill)}</div>
     <details class="more"><summary>Why it matters</summary><p>${esc(it.why)}</p></details>
   </div>`;
+}
+
+// Report pictures made by earlier versions had the body lines drawn into them: remake them once, clean.
+async function cleanPictures(p,r){
+  if(p.rec!==r||!window.SwingAI||!r.analysis||r.analysis.clean||p.busy||making.has(r.id))return;
+  const a=r.analysis;making.add(r.id);
+  try{const th=await SwingAI.rebuildThumbs(blobOf(r),a);if(r.analysis===a){a.thumbs=th;a.clean=true;save(r);if(state.active&&state.active.rec===r&&!p.busy)renderReport()}}catch(e){console.warn(e)}
+  making.delete(r.id);
 }
 
 const viewName=v=>v==='faceon'?'Face on':'Down the line';
@@ -1144,7 +1229,7 @@ $('#reportTab').addEventListener('click',e=>{
   else if(b.dataset.act==='breakdown')runBreakdown(p);
   else if(b.dataset.act==='cancel'&&p&&p.busy)p.busy.ac.abort();
   else if(b.dataset.act==='importModel')$('#fileModel').click();
-  else if(b.dataset.act==='ghost'){state.ghost=!state.ghost;if(state.ghost&&!state.showPose)setPose(true);panes.forEach(x=>x.redraw());renderReport()}
+  else if(b.dataset.act==='ghost'){state.ghost=!state.ghost;setPose(state.ghost);panes.forEach(x=>x.redraw());renderReport()}
   else if(b.dataset.act==='sideBySide')sideBySide(r);
   else if(b.dataset.view&&r&&r.analysis&&window.SwingAI){
     r.analysis=SwingAI.regrade(r.analysis,b.dataset.view,r.club);if(!r.isModel)autoPickModel(r);save(r);renderReport();renderLibrary();
@@ -1190,10 +1275,11 @@ async function runBreakdown(p){
     const a=await analyzeRec(r,{fps:p.fps,signal:ac.signal,
       onProgress:(f,l)=>{p.busy.frac=f;p.busy.label=l;p.showBusy();
         const now=performance.now();if(state.active===p&&now-last>150){last=now;renderReport()}}});
-    toast(r.isModel&&SwingAI.clipSpeedWarning(a)?'Model swing ready — but its playback speed seems to change partway. See the report.':
+    const tour=!r.isModel&&state.guide&&state.mode!=='compare'&&state.active===p&&p.stage.offsetWidth>0;
+    if(tour)setTimeout(()=>{if(p.rec===r&&p.guided&&p.video.paused&&p.capAt==null&&p.stage.offsetWidth>0)p.guide()},700);
+    else toast(r.isModel&&SwingAI.clipSpeedWarning(a)?'Model swing ready — but its playback speed seems to change partway. See the report.':
       r.isModel?'Model swing ready. Your swings from the same angle will compare against it.':
       a.issues.length?`Work on first: ${a.issues[0].title}`:'Breakdown done — nothing major flagged.',5000);
-    if(!state.showPose)setPose(true);
     await p.wake(a.phases.address);
   }catch(e){
     if(e.name!=='AbortError'){r.analysisError=e.message||String(e);save(r);toast(r.analysisError,7000);console.error(e)}
@@ -1541,6 +1627,7 @@ function showView(name){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.view===name));
   $('#lib').classList.toggle('on',name==='lib');$('#prog').classList.toggle('on',name==='prog');$('#work').classList.toggle('on',name!=='lib'&&name!=='prog');
   if(state.drawing)setDraw(false);
+  panes.forEach(p=>{if(p.capTimer||p.tour){p.video.pause();p.tour=null}p.caption(null)});
   if(name==='lib'||name==='prog'){panes.forEach(p=>p.video.pause());name==='lib'?renderLibrary():renderProgress();return}
   state.mode=name==='compare'?'compare':'single';$('#work').classList.toggle('compare',state.mode==='compare');
   if(state.mode==='single'){panes[1].video.pause();setActive(panes[0])}
@@ -1593,7 +1680,7 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'&&!/nosw/.test(locat
     const go=()=>{if(panes.some(p=>p.busy)||queue.cur||cam.stream||state.drawing||!$('#lib').classList.contains('on'))setTimeout(go,3000);else location.reload()};go()});
   navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
-setPose(true);
+setPose(false);setGuide(state.guide);
 // After an app update: re-score stored swings from their saved tracking (no re-tracking), refresh position
 // pictures that moved, and pick up any range-session swings that were interrupted before their breakdown.
 async function migrate(){
@@ -1611,7 +1698,7 @@ async function migrate(){
   panes.forEach(p=>p.redraw());renderReport();renderLibrary();
   const left=state.recs.filter(r=>r.pending&&!r.analysis&&!r.analysisError);
   if(left.length){toast(`Picking up ${left.length} range swing${left.length>1?'s':''} that weren't broken down yet…`,5000);queue.add(left)}
-  for(const r of moved){try{r.analysis.thumbs=await SwingAI.rebuildThumbs(blobOf(r),r.analysis);save(r);if(state.active&&state.active.rec===r)renderReport()}catch(e){console.warn(e)}}
+  for(const r of moved){try{r.analysis.thumbs=await SwingAI.rebuildThumbs(blobOf(r),r.analysis);r.analysis.clean=true;save(r);if(state.active&&state.active.rec===r)renderReport()}catch(e){console.warn(e)}}
 }
 window.addEventListener('swingai-ready',migrate);
 </script>

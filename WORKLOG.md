@@ -2,6 +2,70 @@
 
 Newest entry first. Old entries are never edited; corrections are added as new entries.
 
+## 2026-12-27 (late night): Published the phone layout
+
+**What you asked for.** "Yes, when making the updates go ahead and publish them."
+
+**How I read it.** Publish the phone layout described in the entry below now. From here on, when you ask for a SwingLab change, publish it once its checks pass, without asking again.
+
+### Steps, in order
+1. **Checked what would go public**: only the files named in the entry below, with no personal details or keys in them. GitHub had nothing newer than this PC.
+2. **Installed the live version in a throwaway browser** with a made-up swing saved in it, to watch the real update happen.
+3. **Published** (`git push` to the main branch, which the live site is built from).
+
+### Decisions I made without asking
+- I limited the new "go ahead and publish" rule to changes you ask for in SwingLab. I will still ask before publishing your other apps, or anything unusual such as real videos.
+
+### What I ran before publishing, and the results
+- Automatic checks: 132 passed and 16 passed, 0 failed.
+
+## 2026-12-27 (late night): More room on the phone
+
+**What you asked for.** The menu (Library, Analyze, Compare, Practice, Progress) feels awkward and squeezed at the top, and there isn't enough space, partly because the Analyze video stays on screen and takes up about half of it. You also said the left-handed swing now looks fixed.
+
+**How I read it.** Change the phone layout only: move the menu somewhere roomier, and let the video get out of the way while you read. Leave the PC layout, the scores and the advice alone.
+
+### Steps, in order
+1. **Measured the old layout** at a common iPhone size (390 wide, 844 high). The video and its buttons were pinned over 54% of the screen, which left the report a strip 332 high for about 3,550 of content. Each menu button was 71 wide and 37 high.
+2. **Moved the menu to the bottom** (`index.html`), with an icon over each word, clear of the iPhone's home bar. Each button is now 78 wide and 60 high.
+3. **Analyze and Compare now scroll as one page** (`index.html`). The video starts at the top, larger than before (380 high instead of 304), and slides away as you scroll. While you read, the report gets 783 of the 844.
+4. **Added one floating button so the video is never far away** (`index.html`). "Video" takes you up to it, and "Back to report" returns you to the exact spot you left. "Show me on the video" also takes you up and offers the way back.
+5. **A finger on the video** (`index.html`): up or down scrolls the page, across moves through the swing, a tap plays or pauses. While drawing, the page stays still.
+6. **Library** (`index.html`): two swings per row instead of one very large one, and the Record and Import buttons fill the width.
+7. **Raised the app's version number** (`sw.js`) so phones pick up the change. Text that was added to the entry below after the last publish goes out with this one.
+
+### Decisions I made without asking
+- A video stops playing once you scroll it out of sight.
+- Opening or picking a swing always starts at the top. Leaving Analyze for another page and coming back keeps your place.
+- In the Library, the Record and search rows now scroll away with the list instead of staying pinned.
+- To trim a clip on the phone, you now go between the video and the trim buttons with the floating button, because both no longer fit on the screen at once.
+- On a PC nothing looks different. Two small behaviors changed there: the report starts from the top when you pick another swing, and dragging mostly up or down on the video counts as a click (play or pause) instead of nudging the swing.
+
+### What went wrong, and how I fixed it
+- On a small iPhone the delete button on each Library card was slightly cut off. The three buttons now share the card's width.
+- If you turned the phone sideways while "Back to report" was showing, it would have appeared in the side-by-side layout, where it doesn't belong. It now shows only in the upright layout.
+- My first touch test failed because its swipe never reached the page. That was the test, not the app. I rewrote it to send finger movements one at a time.
+- One comparison run stopped because my test server dropped a download. I ran it again and it finished.
+
+### What I ran to check it, and the results
+- Automatic checks: 132 passed and 16 passed, 0 failed.
+- Real touch swipes and taps in a throwaway browser at iPhone size: 16 of 16 passed. They cover scrolling, moving through the swing, playing, drawing, the menu, and going to the video and back.
+- 10 more checks passed: the home bar, a breakdown from start to finish, the tips, the camera screen, Notes, and a small phone on its side. For the breakdown I replaced the video reading with a short wait, because the test swings are stick figures.
+- PC compared with the published version: 8 screens at 2 window sizes, no element moved and the pictures are identical. The same comparison at phone size reported everything as changed, so it does notice differences.
+- Looked at the Library at four phone widths from 360 to 430, and at Analyze on a small phone and on an iPad-size screen.
+
+### Not tested
+- A real iPhone. The tests used a PC browser set to iPhone sizes, and Safari can behave differently.
+- All test swings were made-up stick figures, not real videos.
+
+### How you can check it
+1. On your phone, once this is published: the menu is along the bottom.
+2. Open a swing and scroll. The video slides away and the report fills the screen.
+3. Tap "Show me on the video", then "Back to report". You should land where you were.
+4. Slide a finger up the video (the page scrolls), then across it (the swing moves).
+
+**Status:** finished on this PC, not published yet.
+
 ## 2026-12-27 (night): Published the left-handed fix
 
 **What you asked for.** Publish the fix described in the entry below to the public GitHub project and the live site, so it reaches your phone.
@@ -18,6 +82,11 @@ Newest entry first. Old entries are never edited; corrections are added as new e
 
 ### What I ran before publishing, and the results
 - Automatic checks: 132 passed and 16 passed, 0 failed.
+
+### What I saw on the live site after publishing
+- The live files are identical to the ones on this PC (29 of 29 compared).
+- In the throwaway browser the app updated itself with one extra reload. The saved left-handed swing went from "right-handed, Bent left arm at the top 0/100" to left-handed with no arm or foot fault. It then opened with no signal, without errors, and a stand-in for another app's offline copy was still there.
+- These results were added after publishing, so the public copy of this log gets them with the next update.
 
 ### Not tested
 - Your friend's video and a real iPhone, as before.

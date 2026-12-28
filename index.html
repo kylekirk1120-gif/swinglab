@@ -17,9 +17,12 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 body{display:flex;flex-direction:column;overflow:hidden}
-header{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);flex:none}.brand{font-weight:700;font-size:16px;letter-spacing:.2px}
+/* the paddings keep clear of the notch when the app is installed on a phone */
+header{display:flex;align-items:center;gap:16px;padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 10px max(10px,env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--panel);flex:none}
+.brand{font-weight:700;font-size:16px;letter-spacing:.2px}
 .brand span{color:var(--accent)}
 nav{display:flex;gap:4px}
+nav svg,#hop{display:none} /* phones only */
 button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 button:hover{border-color:#43544c}
 button.on{background:var(--accent);color:#06140d;border-color:var(--accent)}
@@ -36,7 +39,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #lib{flex-direction:column}
 .libbar{display:flex;gap:8px;padding:14px 16px;align-items:center;flex-wrap:wrap}
 .libbar .grow{flex:1}
-.grid{flex:1;overflow-y:auto;padding:0 16px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));grid-auto-rows:max-content;gap:12px;align-content:start}
+.grid{flex:1;overflow-y:auto;padding:0 16px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,44%),1fr));grid-auto-rows:max-content;gap:12px;align-content:start}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
 .card:hover{border-color:#43544c}
 .card .th{aspect-ratio:4/5;background:#000 center/cover no-repeat;position:relative}
@@ -108,8 +111,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .wrap{position:relative;flex:none}
 .wrap video{display:block;width:100%;height:100%;background:#000}
 video.flip{transform:scaleX(-1)}
-.wrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer}
-#work.drawing .wrap canvas.draw{cursor:crosshair}
+.wrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:pointer}
+#work.drawing .wrap canvas.draw{cursor:crosshair;touch-action:none}
 .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;padding:20px;pointer-events:none}
 .empty[hidden]{display:none}
 .ctrls{display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--panel);flex-wrap:wrap}
@@ -334,19 +337,35 @@ a.btn{display:inline-block;color:var(--text);background:var(--panel2);border:1px
 .cal .today{outline:2px solid var(--text);outline-offset:-2px}
 
 @media (max-width:820px){
-  header{padding:8px 10px;gap:10px}
+  /* phone: the menu is a bar along the bottom, in reach of your thumb */
+  body{padding-top:env(safe-area-inset-top)}
+  header{order:1;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);border-bottom:0;border-top:1px solid var(--line)}
   .brand{display:none}
-  nav{flex:1}
-  nav button{flex:1;padding:8px 2px;font-size:13.5px}
-  /* phone: the video stays on top, the report scrolls underneath it */
+  nav{flex:1;gap:0}
+  nav button,nav button.on{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0;border:0;background:none;color:var(--muted);font-size:12px}
+  nav button.on{color:var(--accent);font-weight:600}
+  nav svg.i{display:block;width:24px;height:24px}
+  .view{bottom:0}
+  #toast{bottom:calc(76px + env(safe-area-inset-bottom))}
+  /* each page scrolls as a whole, so the buttons and the video slide away while you read */
+  #lib,#work{overflow-y:auto}
+  .grid,.left,.panes,.details{flex:none;overflow:visible}
+  .libbar .grow{display:none}
+  #recBtn,#impBtn{flex:1 1 30%;padding:10px}
+  #search{flex:1 1 45%}
+  .card .acts{gap:4px;padding:6px 8px 8px}
+  .card .acts span{display:none}
+  .card .acts button{flex:auto;padding:8px 2px}
   #work{flex-direction:column}
-  .left{flex:0 0 58%}
-  #work.drawing .left{flex:1}
-  #work.drawing .details{display:none}
+  .stage{flex:1 0 auto;width:100%;aspect-ratio:var(--shape,3/4);min-height:30vh;max-height:45vh;max-height:45dvh}
+  #hop:not([hidden]){display:block;position:sticky;bottom:12px;z-index:5;flex:none;margin:0 12px 12px auto;padding:10px 16px;border-radius:99px;font-weight:600;box-shadow:0 4px 18px rgba(0,0,0,.55)}
+  /* drawing: only the video and the tools, filling the screen */
+  #work.drawing .left,#work.drawing .panes,#work.drawing .stage{flex:1;min-height:0;max-height:none;aspect-ratio:auto}
+  #work.drawing .details,#work.drawing #hop{display:none}
   .panes{padding:0;gap:4px}
   .pane{border-radius:0;border:0}
   #work.compare .pane{border:2px solid transparent}
-  .details{width:auto;flex:1;min-height:0;border-left:0;border-top:1px solid var(--line);padding:12px 14px 24px}
+  .details{width:auto;border-left:0;border-top:1px solid var(--line);padding:12px 14px 24px}
   .time,.ctrls .fps,.ctrls .speed{display:none}
   .scrub{min-width:80px}
   .posbar{padding:6px 4px;gap:3px}
@@ -355,19 +374,17 @@ a.btn{display:inline-block;color:var(--text);background:var(--panel2);border:1px
   #work.compare .posbar{flex-wrap:wrap}
   #work.compare .posbar #linkBtn{flex:1 0 100%;flex-direction:row;justify-content:center;order:-1;padding:6px}
 }
-/* keep clear of the notch / home bar when installed on a phone (last, so it wins over the rules above) */
-header{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
 </style>
 </head>
 <body>
 <header>
   <div class="brand">Swing<span>Lab</span></div>
   <nav>
-    <button data-view="lib" class="on">Library</button>
-    <button data-view="analyze">Analyze</button>
-    <button data-view="compare">Compare</button>
-    <button data-view="practice">Practice</button>
-    <button data-view="prog">Progress</button>
+    <button data-view="lib" class="on"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>Library</button>
+    <button data-view="analyze"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M10.5 9l4.5 3-4.5 3z"/></svg>Analyze</button>
+    <button data-view="compare"><svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="5" width="7" height="14" rx="2"/><rect x="13.5" y="5" width="7" height="14" rx="2"/></svg>Compare</button>
+    <button data-view="practice"><svg class="i" viewBox="0 0 24 24"><path d="M8 20.5V3.5l9.5 4L8 11.5"/><path d="M4.5 20.5h8"/></svg>Practice</button>
+    <button data-view="prog"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M4.5 15.5l5-5.5 4 3 6-7.5"/></svg>Progress</button>
   </nav>
 </header>
 
@@ -432,6 +449,7 @@ header{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(s
       </div>
       </div>
     </aside>
+    <button id="hop" hidden></button>
   </section>
 </main>
 <div id="toast"></div>
@@ -706,7 +724,7 @@ class Pane{
     this.fpsSel.innerHTML='<option value="auto">Auto</option>'+FPS_LIST.map(f=>`<option value="${f}">${f} fps</option>`).join('');
     const v=this.video;
     ['loadedmetadata','seeked','timeupdate','play','pause','durationchange'].forEach(ev=>v.addEventListener(ev,()=>this.updateUI()));
-    v.addEventListener('loadedmetadata',()=>{this.fit();
+    v.addEventListener('loadedmetadata',()=>{this.stage.style.setProperty('--shape',v.videoWidth/v.videoHeight||1);this.fit();
       // Some recorded WebM files report an infinite duration until you seek past the end.
       if(v.duration===Infinity){this.fixingDur=true;v.currentTime=1e101}
       else if(this.rec&&this.rec.clip)v.currentTime=this.rec.clip.start});
@@ -772,6 +790,7 @@ class Pane{
     if(v.requestVideoFrameCallback){if(this.rvfc!=null)v.cancelVideoFrameCallback(this.rvfc);this.rvfc=v.requestVideoFrameCallback(this.cb)}
     this.updateFpsOpt();this.fit();this.updateUI();
     if(state.active===this)updateDetails();
+    toTop();
   }
   unload(){
     this.rec=null;this.turned=false;this.video.classList.remove('flip');matchHands();this.sel=null;this.draft=null;this.probing=false;this.needProbe=false;
@@ -990,7 +1009,7 @@ class Pane{
   }
   pdown(e){
     if(!this.rec)return;e.preventDefault();
-    if(!state.drawing){this.swipe={x:e.clientX,t:this.video.currentTime,moved:false};try{this.canvas.setPointerCapture(e.pointerId)}catch(_){}return}
+    if(!state.drawing){this.swipe={x:e.clientX,y:e.clientY,t:this.video.currentTime,moved:false};try{this.canvas.setPointerCapture(e.pointerId)}catch(_){}return}
     try{this.canvas.setPointerCapture(e.pointerId)}catch(_){}
     if(this.probing)this.stopProbe(false);
     const p=this.norm(e),tol=e.pointerType==='touch'?18:9;
@@ -1010,7 +1029,7 @@ class Pane{
   }
   pmove(e){
     if(this.swipe){ // not drawing: slide a finger across the video to move through the swing
-      const dx=e.clientX-this.swipe.x;if(Math.abs(dx)>6&&!this.swipe.moved){this.swipe.moved=true;if(this.probing)this.stopProbe(false);this.video.pause()}
+      const dx=e.clientX-this.swipe.x;if(Math.abs(dx)>6&&Math.abs(dx)>Math.abs(e.clientY-this.swipe.y)&&!this.swipe.moved){this.swipe.moved=true;if(this.probing)this.stopProbe(false);this.video.pause()}
       if(this.swipe.moved)scrubAll(this,clamp(this.swipe.t+dx/this.W*(this.c1-this.c0)*0.6,this.c0,Math.max(this.c0,this.c1-0.02)));return}
     if(!this.rec)return;const p=this.norm(e);
     if(this.drag){const d=this.drag,s=d.shape;d.moved=true;
@@ -1098,6 +1117,18 @@ function setActive(p){
   if(state.active===p)return;state.active=p;
   panes.forEach(x=>x.el.classList.toggle('active',x===p));updateDetails();
 }
+/* On a phone the page scrolls, so the video slides away while you read. The hop button goes up to the video, then back down to where you were. */
+const work=$('#work'),hop=$('#hop');let readAt=0,videoAway=false;
+function showHop(){
+  const away=work.scrollTop>$('#panes').offsetHeight*.7;
+  if(away&&!videoAway){readAt=0;panes.forEach(p=>{p.video.pause();p.tour=null;p.caption(null)})} // no playing where you can't see it
+  videoAway=away;hop.hidden=!away&&!readAt;
+  hop.textContent=away?'▲ Video':'▼ Back to '+($('#infoTab').hidden?'report':'notes');
+}
+function toVideo(){if(work.scrollTop>40){readAt=work.scrollTop;work.scrollTop=0}}
+function toTop(){readAt=0;work.scrollTop=$('#details').scrollTop=0;showHop()}
+work.addEventListener('scroll',showHop);
+hop.onclick=()=>{if(!readAt){toVideo();return}work.scrollTop=readAt;readAt=0};
 function setTool(id){
   state.tool=id;panes.forEach(p=>{p.draft=null;if(id!=='select')p.sel=null;p.redraw()});
   document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===id));
@@ -1214,7 +1245,7 @@ function setTab(name){
 }
 $('.dtabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.tab)setTab(b.dataset.tab)});
-function openReport(){setTab('report');$('#details').scrollTop=0}
+function openReport(){setTab('report');toTop()}
 function setGuide(on){state.guide=on;localStorage.setItem('stops',on?'on':'off');$('#guideChk').checked=on}
 // Extra lines on the video (body lines, hand path, start lines): all off unless you turn them on.
 function setShown(key,on){state[key]=on;$(`#showRow [data-show=${key}]`).classList.toggle('on',on);panes.forEach(p=>p.redraw())}
@@ -1251,7 +1282,7 @@ function focusPoints(id,a){
   return {head:[0],shoulders:[11,12],hips:[23,24],back:[11,12,23,24],hands:[15,16],knees:[25,26],feet:[27,28],leadArm:[lead.el],trailHip:[trail.hip],trailKnee:[trail.kn],trailHeel:[trail.heel]}[FOCUS[id]];
 }
 function jumpPhase(id,metric){
-  const p=state.active;if(!p)return;
+  const p=state.active;if(!p)return;toVideo();
   const ts=targets(p).filter(x=>x.rec&&x.rec.analysis);
   if(!ts.length){toast('Break down this swing first.');return}
   for(const x of ts){x.stopProbe(false);x.tour=null;x.video.pause();x.caption(null);x.video.currentTime=x.rec.analysis.phases[id]}
@@ -1454,7 +1485,7 @@ $('#reportTab').addEventListener('click',e=>{
   else if(b.dataset.act==='drill')startFocusDrill(b.dataset.fault);
   else if(b.dataset.act==='sharePicture')sharePicture(r);
   else if(b.dataset.act==='shareVideo')shareVideo(p);
-  else if(b.dataset.act==='ghost'){state.ghost=!state.ghost;setShown('showPose',state.ghost);renderReport()}
+  else if(b.dataset.act==='ghost'){state.ghost=!state.ghost;setShown('showPose',state.ghost);renderReport();if(state.ghost)toVideo()}
   else if(b.dataset.act==='sideBySide')sideBySide(r);
   else if(b.dataset.hand&&r&&r.analysis&&window.SwingAI){r.analysis=SwingAI.regrade(r.analysis,r.analysis.viewChoice,r.club,!!r.flip,b.dataset.hand);save(r);renderReport();renderLibrary()}
   else if(b.dataset.view&&r&&r.analysis&&window.SwingAI){
@@ -1874,13 +1905,15 @@ function showView(name){
   panes.forEach(p=>{if(p.capTimer||p.tour){p.video.pause();p.tour=null}p.caption(null)});
   if(name!=='practice')stopRhythm();
   if(pages[name]){panes.forEach(p=>p.video.pause());pages[name]();return}
-  state.mode=name==='compare'?'compare':'single';$('#work').classList.toggle('compare',state.mode==='compare');
+  const mode=name==='compare'?'compare':'single',switched=mode!==state.mode;
+  state.mode=mode;work.classList.toggle('compare',mode==='compare');
   if(state.mode==='single'){panes[1].video.pause();setActive(panes[0])}
   if(!panes[0].rec&&state.recs.length)panes[0].load(sorted()[0]);
   const pro=state.mode==='compare'&&!panes[1].rec&&modelFor(panes[0].rec);if(pro)panes[1].load(pro);
   matchHands();
   if(!state.active)setActive(panes[0]);
   updateDetails();requestAnimationFrame(()=>panes.forEach(p=>p.fit()));
+  if(switched)toTop();else showHop();
 }
 function openSwing(rec,how){
   if(how==='compare'){
@@ -1888,6 +1921,7 @@ function openSwing(rec,how){
     else panes[1].load(rec);
     showView('compare');setActive(panes[1].rec===rec?panes[1]:panes[0]);
   }else{panes[0].load(rec);showView('analyze')}
+  toTop();
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showView(b.dataset.view));
 

@@ -79,7 +79,7 @@ async function seek(v, t) {
 
 /**
  * Analyze a swing video.
- * opts: { fps, view ('auto'|'faceon'|'dtl'), club, mirrored, clip:{start,end} (part of a longer video), maxFrames (fewer = faster),
+ * opts: { fps, view ('auto'|'faceon'|'dtl'), club, mirrored, hand (picked by the user), clip:{start,end} (part of a longer video), maxFrames (fewer = faster),
  *   stills:false (skip the step-through pictures; they are made when the swing is opened), onProgress(fraction, label), signal }
  * returns analysis object to store on the swing record.
  */
@@ -150,7 +150,7 @@ async function analyzeSwingNow(blob, opts) {
     for (const [k, t] of dense.entries()) { await sample(t, k % every === 0); progress(0.4 + 0.5 * done / total, 'Tracking your body through the swing…'); }
 
     const all = list();
-    const result = analyzeFrames(all, W, H, opts.view || 'auto', { club: opts.club, mirrored: opts.mirrored });
+    const result = analyzeFrames(all, W, H, opts.view || 'auto', { club: opts.club, mirrored: opts.mirrored, hand: opts.hand });
     if (result.error) throw new Error(result.error);
 
     progress(0.92, 'Building your report…');
@@ -217,9 +217,9 @@ export async function buildStills(blob, analysis, onStill) {
   }
 }
 
-/** Re-grade stored frames (new camera view, club, mirrored video, or a newer engine) — no re-tracking needed. */
-export function regrade(analysis, view, club = analysis.club, mirrored = analysis.mirrored) {
-  const r = analyzeFrames(analysis.frames, analysis.W, analysis.H, view, { club, mirrored });
+/** Re-grade stored frames (new camera view, club, mirrored video, hand, or a newer engine) — no re-tracking needed. */
+export function regrade(analysis, view, club = analysis.club, mirrored = analysis.mirrored, hand = analysis.handChoice) {
+  const r = analyzeFrames(analysis.frames, analysis.W, analysis.H, view, { club, mirrored, hand });
   if (r.error) return { ...analysis, engine: ENGINE_VERSION };
   return { ...analysis, ...r, viewChoice: view };
 }

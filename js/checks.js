@@ -1,7 +1,7 @@
 // Every check SwingLab makes: what is measured, at which position, from which camera view, and the goal.
 // range = [needs-work limit, goal from, goal to, needs-work limit]; null means open-ended on that side.
 // low / high = the fault (see faults.js) when the number is under / over the goal.
-import { dist, median, deg, jointAngle, turnBetween, sidesOf, clamp } from './geometry.js';
+import { dist, median, medianNear, deg, jointAngle, turnBetween, sidesOf, clamp } from './geometry.js';
 import { FAULTS } from './faults.js';
 
 const pct = v => `${Math.round(v * 100)}%`;
@@ -18,13 +18,12 @@ export function clubKind(club) {
 
 /** Everything a check needs to know about the golfer, measured from their own lead/trail side and target direction. */
 function golfer(S, idx, D) {
-  const { P, hands, hip, sh, head, L } = S, { lead, trail } = sidesOf(D.handed), A = idx.address;
-  const near = (k, reach, fn) => { const v = []; for (let j = Math.max(0, k - reach); j <= Math.min(S.n - 1, k + reach); j++) v.push(fn(j)); return median(v); };
+  const { P, hands, hip, sh, head, L } = S, { lead, trail } = sidesOf(D.seenAs), A = idx.address;
   const g = {
     S, P, L, D, lead, trail, idx,
     // nothing moves at address, so the last three frames there give a steadier number
     setup: fn => median([A - 2, A - 1, A].filter(j => j >= 0).map(fn)),
-    at: (pos, fn) => near(idx[pos], 1, fn),
+    at: (pos, fn) => medianNear(S.n, idx[pos], 1, fn),
     // how far a point moved between address and a position, toward the target (face on) or toward the ball (down the line)
     toTarget: (pos, x) => (g.at(pos, x) - g.setup(x)) * D.tgt,
     toBall: (pos, x) => (g.at(pos, x) - g.setup(x)) * D.ballDir / L,
@@ -83,6 +82,16 @@ function finishWobble(g) {
     far = Math.max(far, dist(S.hip[j], S.hip[idx.finish]) / L);
   }
   return S.t[j - 1] - from < 1.5 * downswing ? null : far;
+}
+
+/** How far the back heel has come up by the finish, without counting a phone that moved. Null from the target side, where the front foot hides the back one.
+ *  The front ankle and the back toe stay on the ground, so if they slide on the picture, the phone moved. The front ankle can be hidden at address
+ *  and placed a little wrong, so a small slide only counts when the back toe slid the same way. */
+function heelRise(g) {
+  if (g.view === LINE && g.D.farSide) return null;
+  const up = point => -g.down('finish', j => g.P[j][point][1]), frontAnkle = up(g.lead.an), backToe = up(g.trail.toe);
+  const phoneMoved = Math.abs(frontAnkle) > 0.2 || (Math.abs(backToe) > 0.03 && frontAnkle * backToe > 0);
+  return up(g.trail.heel) - (phoneMoved ? frontAnkle : 0);
 }
 
 export const CHECKS = {
@@ -185,7 +194,7 @@ export const CHECKS = {
     range: () => [null, null, 0.25, 0.45], measure: g => (g.setup(j => g.P[j][g.lead.an][0]) - g.at('finish', g.hipX)) * g.D.tgt / g.stance,
     show: v => v <= 0.02 ? 'over the lead foot' : `${pct(v)} of stance short`, goal: () => 'within 25% of stance' },
   heelUp: { phase: 'finish', label: 'Trail heel at the finish', unit: 'pct', low: 'flatFoot',
-    range: () => [0.05, 0.11, null, null], measure: g => -g.down('finish', j => g.P[j][g.trail.heel][1]), show: v => v < 0.03 ? 'still flat' : `${pct(v)} of torso off the ground`, goal: () => 'up, balanced on the toe' },
+    range: () => [0.05, 0.11, null, null], measure: heelRise, show: v => v < 0.03 ? 'still flat' : `${pct(v)} of torso off the ground`, goal: () => 'up, balanced on the toe' },
   finishHold: { phase: 'finish', label: 'Holding the finish', unit: 'pct', high: 'offBalance',
     range: () => [null, null, 0.2, 0.32], measure: finishWobble, show: v => v < 0.04 ? 'rock steady' : `hips moved ${pct(v)} of torso`, goal: () => 'steady (under 20% of torso)' }
 };

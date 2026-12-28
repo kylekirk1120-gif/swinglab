@@ -1081,10 +1081,12 @@ function scrubAll(p,t){
   for(const o of targets(p))if(o!==p&&isFinite(o.video.duration))o.video.currentTime=partnerTime(p,o,t)??clamp(o.video.currentTime+d,0,o.video.duration);
 }
 function speedAll(p,r){targets(p).forEach(x=>x.setSpeed(r))}
-/* Comparing a lefty with a righty: one of them has to be turned around. It is the pro (or the second swing), never your own. */
+/* Which way a swing goes back on the screen, as it is shown (-1 left, 1 right). */
+const shownWay=a=>a.mirrored?-a.trailDir:a.trailDir;
+/* Comparing two swings that go opposite ways on the screen: one of them has to be turned around. It is the pro (or the second swing), never your own. */
 function matchHands(){
   const [a,b]=panes,ha=a.rec&&a.rec.analysis,hb=b.rec&&b.rec.analysis;
-  const differ=state.mode==='compare'&&ha&&hb&&ha.handed!==hb.handed,turn=a.rec&&a.rec.isModel&&!b.rec?.isModel?a:b;
+  const differ=state.mode==='compare'&&ha&&hb&&shownWay(ha)!==shownWay(hb),turn=a.rec&&a.rec.isModel&&!b.rec?.isModel?a:b;
   for(const p of panes){const on=!!differ&&p===turn;if(on!==!!p.turned){p.turned=on;p.applyFlip()}}
 }
 
@@ -1357,7 +1359,7 @@ function autoPickModel(r){
 }
 const cmpCache=new Map();
 function comparison(r,m){
-  const k=r.id+'|'+r.analysis.createdAt+'|'+r.analysis.view+'|'+m.id+'|'+m.analysis.createdAt+'|'+m.analysis.view;
+  const k=[r,m].map(({id,analysis:a})=>[id,a.createdAt,a.view,a.handed,a.seenAs]).join('|');
   if(!cmpCache.has(k)){try{cmpCache.set(k,SwingAI.compareSwings(r.analysis,m.analysis))}catch(e){console.error(e);cmpCache.set(k,null)}}
   return cmpCache.get(k);
 }
@@ -1377,7 +1379,7 @@ function modelSection(r){
   if(!c)return pick;
   return `${pick}
     ${c.sameView?'':`<div class="rwarn">This model was filmed ${viewName(m.analysis.view).toLowerCase()}, yours ${viewName(a.view).toLowerCase()}. Pick a model from the same angle for a fair comparison.</div>`}
-    ${m.analysis.handed!==a.handed?`<div class="fine">They swing ${m.analysis.handed}-handed and you swing ${a.handed}-handed, so the pro is turned around to match you. Your swing stays as filmed.</div>`:''}
+    ${shownWay(m.analysis)!==shownWay(a)?`<div class="fine">The pro is turned around to swing the same way as you on screen. Your swing stays as filmed.</div>`:''}
     <div class="row"><button data-act="sideBySide" class="primary">Side by side</button>
       <button data-act="ghost" class="${state.ghost?'on':''}">Ghost overlay ${state.ghost?'on':'off'}</button></div>
     ${state.ghost?`<div class="legend"><span><i></i>you</span><span><i class="g"></i>model (scaled to you)</span></div>`:''}
@@ -1419,7 +1421,7 @@ function renderReport(){
   el.innerHTML=`
     ${cmpFirst?`<div class="h2" style="margin-top:0">Compare with a pro</div>${modelSection(r)}`:''}
     ${scoreBlock(a)}
-    ${otherHand?`<div class="rwarn">This looks like a ${a.handed}-handed swing, and you're set as ${state.hand}-handed. Some selfie apps save the video mirrored. If that happened here: <button data-act="mirrored">Turn it the right way round</button></div>`:''}
+    ${otherHand?`<div class="rwarn">This looks like a ${a.handed}-handed swing, and you're set as ${state.hand}-handed. If it's wrong: <button data-hand="${state.hand}">It's ${state.hand}-handed</button><br>Some selfie apps save the video mirrored. If that happened here: <button data-act="mirrored">Turn it the right way round</button></div>`:''}
     ${notes.length?`<div class="rwarn">${notes.map(esc).join('<br>')}</div>`:''}
     ${main?issueCard(main,a,true):`<div class="fix good"><div class="lbl">Nice swing</div><h4>Nothing major to fix</h4>
       <p>Every check is in its goal range from this angle. Film from the other angle too, since some faults only show from one side.</p></div>`}
@@ -1432,6 +1434,8 @@ function renderReport(){
     <details class="more"><summary>Camera angle and re-checking</summary>
       <p class="hint">${a.handed==='left'?'Left':'Right'}-handed swing, ${r.flip?'turned the right way round (the camera had mirrored it)':'measured and shown exactly as filmed'}. Filmed ${viewName(a.view).toLowerCase()}${a.view===a.autoView?' (worked out automatically)':''}. Wrong angle? Change it here:</p>
       <div class="chips">${['faceon','dtl'].map(v=>`<button data-view="${v}" class="${a.view===v?'on':''}">${viewName(v)}</button>`).join('')}</div>
+      <p class="hint">Wrong hand? Change it here:</p>
+      <div class="chips">${['left','right'].map(h=>`<button data-hand="${h}" class="${a.handed===h?'on':''}">${h==='left'?'Left':'Right'}-handed</button>`).join('')}</div>
       <p class="hint">${r.club?'Setup goals are for your '+esc(r.club)+'.':'Set the club in Notes &amp; settings for goals that fit it.'}</p>
       <button data-act="breakdown">Run the breakdown again</button>
       <p class="fine">Measured from body tracking on the video. Goals are coaching guidelines, not hard rules. Video can't see the club face, club path or ball flight.</p></details>
@@ -1439,7 +1443,7 @@ function renderReport(){
 }
 $('#reportTab').addEventListener('click',e=>{
   if(e.target.closest('summary'))return;
-  const b=e.target.closest('[data-phase],[data-act],[data-view]');if(!b||b.tagName==='SELECT')return;
+  const b=e.target.closest('[data-phase],[data-act],[data-view],[data-hand]');if(!b||b.tagName==='SELECT')return;
   const p=state.active,r=p&&p.rec;
   if(b.dataset.phase)jumpPhase(b.dataset.phase,b.dataset.metric);
   else if(b.dataset.act==='breakdown')runBreakdown(p);
@@ -1452,6 +1456,7 @@ $('#reportTab').addEventListener('click',e=>{
   else if(b.dataset.act==='shareVideo')shareVideo(p);
   else if(b.dataset.act==='ghost'){state.ghost=!state.ghost;setShown('showPose',state.ghost);renderReport()}
   else if(b.dataset.act==='sideBySide')sideBySide(r);
+  else if(b.dataset.hand&&r&&r.analysis&&window.SwingAI){r.analysis=SwingAI.regrade(r.analysis,r.analysis.viewChoice,r.club,!!r.flip,b.dataset.hand);save(r);renderReport();renderLibrary()}
   else if(b.dataset.view&&r&&r.analysis&&window.SwingAI){
     r.analysis=SwingAI.regrade(r.analysis,b.dataset.view,r.club);if(!r.isModel)autoPickModel(r);save(r);renderReport();renderLibrary();
   }
@@ -1472,7 +1477,7 @@ function sideBySide(r){
 
 /* breakdown: one swing in a pane, or many in the background queue */
 async function analyzeRec(r,o={}){
-  const a=await SwingAI.analyzeSwing(blobOf(r),{fps:o.fps||r.fps||60,view:r.analysis?r.analysis.viewChoice:'auto',club:r.club,clip:r.clip,mirrored:!!r.flip,maxFrames:o.maxFrames,stills:o.stills,
+  const a=await SwingAI.analyzeSwing(blobOf(r),{fps:o.fps||r.fps||60,view:r.analysis?r.analysis.viewChoice:'auto',hand:r.analysis?r.analysis.handChoice:'',club:r.club,clip:r.clip,mirrored:!!r.flip,maxFrames:o.maxFrames,stills:o.stills,
     signal:o.signal,onProgress:o.onProgress});
   if(a.stills){if(a.stills.length)DB.put({id:r.id,frames:a.stills},'strips').catch(()=>{});delete a.stills;for(const x of panes)if(x.rec===r)x.stripFor=null}
   r.analysis=a;delete r.analysisError;delete r.pending;
@@ -1934,7 +1939,9 @@ async function migrate(){
     // Your own swings go back to exactly how they were filmed (earlier versions let you flip them).
     if((a.engine||1)<4&&r.flip&&!r.isModel){turnDrawings(r);r.flip=false}
     try{
-      const n=SwingAI.regrade(a,a.viewChoice||'auto',r.club,!!r.flip);
+      let n=SwingAI.regrade(a,a.viewChoice||'auto',r.club,!!r.flip);
+      // It was only turned around because an earlier version read the wrong hand: back to how it was filmed.
+      if(r.flip&&a.seenAs&&n.seenAs!==a.seenAs){turnDrawings(r);r.flip=false;n=SwingAI.regrade(a,a.viewChoice||'auto',r.club,false)}
       if(n.score==null)throw new Error('too little tracking to grade again');
       if(PHASE_LIST.some(([id])=>Math.abs((n.phases[id]||0)-(a.phases[id]||0))>0.03))moved.push(r);
       r.analysis=n;save(r);
@@ -1943,7 +1950,7 @@ async function migrate(){
     }
   }
   for(const r of state.recs)if(r.analysis&&!r.isModel&&!modelFor(r)){autoPickModel(r);if(r.modelId)save(r)}
-  panes.forEach(p=>p.redraw());renderReport();renderLibrary();
+  matchHands();panes.forEach(p=>p.rec&&p.applyFlip());renderReport();renderLibrary();
   const left=state.recs.filter(r=>r.pending&&!r.analysis&&!r.analysisError);
   if(left.length){toast(`Picking up ${left.length} range swing${left.length>1?'s':''} that weren't broken down yet…`,5000);queue.add(left)}
   for(const r of moved){try{r.analysis.thumbs=await SwingAI.rebuildThumbs(blobOf(r),r.analysis);r.analysis.clean=true;save(r);if(state.active&&state.active.rec===r)renderReport()}catch(e){console.warn(e)}}

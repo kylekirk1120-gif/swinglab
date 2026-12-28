@@ -11,6 +11,8 @@ export const sidesOf = handed => handed === 'left' ? { lead: RIGHT_SIDE, trail: 
 export const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 export const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const median = arr => { const s = [...arr].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
+/** The middle value of fn over the frames around k (n = how many frames there are), so one badly tracked frame can't throw it off. */
+export const medianNear = (n, k, reach, fn) => { const v = []; for (let j = Math.max(0, k - reach); j <= Math.min(n - 1, k + reach); j++) v.push(fn(j)); return median(v); };
 export const deg = r => r * 180 / Math.PI;
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export function jointAngle(a, b, c) {

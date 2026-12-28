@@ -3,13 +3,13 @@
 // Output: swing positions (address → finish), measurements with target ranges, and coaching fixes.
 // Pure functions only (no DOM), so it can be tested in Node.
 
-import { LM, sidesOf, mid, dist, median, deg, jointAngle } from './geometry.js';
+import { LM, sidesOf, mid, dist, median, medianNear, deg, clamp, jointAngle } from './geometry.js';
 import { computeMetrics, diagnose, postureScore } from './checks.js';
 import { sided } from './faults.js';
 export { LM, jointAngle };
 
 // Bump when measurements or thresholds change: stored swings are re-scored from their saved tracking data.
-export const ENGINE_VERSION = 4;
+export const ENGINE_VERSION = 5;
 
 export const PHASES = [
   { id: 'address', label: 'Address' },
@@ -168,24 +168,43 @@ function phasesFrom(S, iDown) {
     return { error: "Couldn't follow your hands clearly through the swing, so the positions would be guesses. Make sure your hands and club aren't hidden behind your body, or try the other camera angle." };
 
   const firstWhere = (a, b, fn, fb) => { for (let i = a; i <= b; i++) if (fn(i)) return i; return fb; };
-  const leadShoulder = hands[top][0] < hands[address][0] ? LM.lSh : LM.rSh;
-  const armLevel = i => hands[i][1] <= P[i][leadShoulder][1];
-  const beltHigh = Math.max(0, height(address) + 0.12);
-  const takeaway = firstWhere(address + 1, top - 1, i => height(i) >= beltHigh, Math.round(address + (top - address) * 0.4));
-  const backswing = firstWhere(takeaway + 1, top - 1, armLevel, Math.round((takeaway + top) / 2));
-  const downswing = firstWhere(top + 1, impact - 1, i => !armLevel(i), Math.round((top + impact) / 2));
   const through = firstWhere(impact + 1, n - 1, i => height(i) >= HANDS_DOWN, Math.min(n - 1, impact + 2));
-
   // Finish: highest hand point after impact, before the arms come back down.
   let finish = through;
   for (let i = through; i < n; i++) {
     if (hands[i][1] < hands[finish][1]) finish = i; else if (hands[i][1] > hands[finish][1] + 0.3 * L) break;
   }
+  const seenAs = handSeen(S, { address, top, finish }), leadShoulder = sidesOf(seenAs).lead.sh;
+  const armLevel = i => hands[i][1] <= P[i][leadShoulder][1];
+  const beltHigh = Math.max(0, height(address) + 0.12);
+  const takeaway = firstWhere(address + 1, top - 1, i => height(i) >= beltHigh, Math.round(address + (top - address) * 0.4));
+  const backswing = firstWhere(takeaway + 1, top - 1, armLevel, Math.round((takeaway + top) / 2));
+  const downswing = firstWhere(top + 1, impact - 1, i => !armLevel(i), Math.round((top + impact) / 2));
   const idx = { address, takeaway, backswing, top, downswing, impact, through, finish };
   const order = PHASES.map(p => p.id);
   for (let k = 1; k < order.length; k++) idx[order[k]] = Math.max(idx[order[k]], idx[order[k - 1]]);
   const times = {}; for (const k in idx) times[k] = t[idx[k]];
-  return { idx, times, pause: t[top] - t[Math.max(arrive, backswing)], cutStart };
+  return { idx, times, pause: t[top] - t[Math.max(arrive, backswing)], cutStart, seenAs };
+}
+
+const otherHand = hand => hand === 'left' ? 'right' : 'left';
+
+/** Which hand the video shows the golfer playing with, read from their body. The screen can't tell: a left-hander filmed from the target
+ *  side, or from behind their back, moves across the picture just like a right-hander filmed from the usual side.
+ *  Three clues, each plus for right-handed and minus for left-handed: the way the chest turns (counts double), the back heel coming up
+ *  at the finish, and the back arm folding at the top. When they don't settle it, the hand picked by the user does. */
+function handSeen(S, { address, top, finish }) {
+  const { n, P, hands, hip, L } = S, near = (k, reach, fn) => medianNear(n, k, reach, fn), { lead, trail } = sidesOf('right');
+  const chest = j => (P[j][lead.sh][0] - P[j][trail.sh][0]) / L; // plus = facing the camera
+  const ballSide = near(address, 1, j => (hands[j][0] - hip[j][0]) / L);
+  const handsBack = near(Math.round((address + 3 * top) / 4), (top - address) >> 2, j => (hands[j][0] - hands[address][0]) / L);
+  // Away from the target at the top, toward it at the finish (which counts half: by then some golfers have relaxed or turned to the camera).
+  const turn = ballSide * (near(top, 2, chest) - near(finish, 2, chest) / 2) - handsBack * near(address, 1, chest);
+  const heelRise = side => (near(address, 1, j => P[j][side.heel][1]) - near(finish, 1, j => P[j][side.heel][1])) / L;
+  const armAngle = side => near(top, 2, j => jointAngle(P[j][side.sh], P[j][side.el], P[j][side.wr]));
+  const fromTheSide = clamp((Math.abs(ballSide) - 0.25) / 0.2, 0, 1); // from the front, how far an arm folds doesn't show
+  const vote = 2 * clamp(turn / 0.4, -1, 1) + clamp((heelRise(trail) - heelRise(lead)) / 0.12, -1, 1) + fromTheSide * clamp((armAngle(lead) - armAngle(trail)) / 45, -1, 1);
+  return S.pickedHand && Math.abs(vote) < 1 ? S.pickedHand : vote > 0 ? 'right' : 'left';
 }
 
 /** Face-on vs down-the-line: in face-on the shoulders are spread across the frame. */
@@ -195,12 +214,13 @@ export function detectView(S, address) {
   return { view: ratio > 0.45 ? 'faceon' : 'dtl', ratio, confident: Math.abs(ratio - 0.45) > 0.12 };
 }
 
-/** Which way the golfer swings, read from the hands. view = the angle seen in the picture, even if another was picked by hand. Nothing is ever mirrored. */
-export function directions(S, idx, view) {
+/** Which way things go on the screen. view = the angle seen in the picture, even if another was picked by hand. Nothing is ever mirrored.
+ *  farSide: the camera stands opposite the usual spot (on the target side, or behind the golfer's back), so everything goes the other way. */
+export function directions(S, idx, view, seenAs) {
   const ballDir = Math.sign(S.hands[idx.address][0] - S.hip[idx.address][0]) || 1;
-  // From behind, the hands hang out toward the ball at address (screen-right for a right-hander). From the front, they go to the trail side on the way back (screen-left).
+  // From the side, the hands hang out toward the ball at address (usually screen-right for a right-hander). From the front, they go to the trail side on the way back (usually screen-left).
   const trailDir = view === 'dtl' ? -ballDir : Math.sign(S.hands[idx.backswing ?? idx.top][0] - S.hands[idx.address][0]) || -1;
-  return { trailDir, tgt: -trailDir, ballDir, handed: trailDir < 0 ? 'right' : 'left' };
+  return { trailDir, tgt: -trailDir, ballDir, seenAs, farSide: (trailDir < 0 ? 'right' : 'left') !== seenAs };
 }
 
 /** Seconds in each part of the swing. slow = how many times slower than life the clip plays (a real downswing takes about a quarter second). */
@@ -212,23 +232,24 @@ function rhythmOf({ times, pause, cutStart }) {
 /** The same object with "lead"/"trail" in its texts turned into the golfer's own left/right. */
 const inWords = (o, handed) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? sided(v, handed) : v]));
 
-/** Full analysis from frames, exactly as filmed. view: 'auto' | 'faceon' | 'dtl'. opts: { club, mirrored }.
+/** Full analysis from frames, exactly as filmed. view: 'auto' | 'faceon' | 'dtl'. opts: { club, mirrored, hand }.
  *  mirrored: the camera saved the video flipped (some selfie apps do), so a left-hander looks right-handed in it.
- *  seenAs = the hand the video shows; handed = the golfer's real hand, used in every text. */
+ *  hand: the golfer's hand when the user has picked it. seenAs = the hand the video shows; handed = the golfer's real hand, used in every text. */
 export function analyzeFrames(frames, W, H, view = 'auto', opts = {}) {
   const S = prepare(frames, W, H);
+  S.pickedHand = opts.hand && opts.mirrored ? otherHand(opts.hand) : opts.hand; // the way it shows in the video
   const ph = detectPhases(S);
   if (ph.error) return { error: ph.error };
   S.cutStart = ph.cutStart;
   const v = detectView(S, ph.idx.address), useView = view === 'auto' ? v.view : view;
-  const D = directions(S, ph.idx, v.view), metrics = computeMetrics(S, ph.idx, D, useView, opts.club);
-  const handed = opts.mirrored ? (D.handed === 'left' ? 'right' : 'left') : D.handed;
+  const D = directions(S, ph.idx, v.view, ph.seenAs), metrics = computeMetrics(S, ph.idx, D, useView, opts.club);
+  const handed = opts.hand || (opts.mirrored ? otherHand(ph.seenAs) : ph.seenAs);
   const warnings = [], atImpact = S.vis[ph.idx.impact];
   if (Math.min(atImpact[LM.lWr], atImpact[LM.rWr], atImpact[LM.lHip], atImpact[LM.rHip]) < 0.5) warnings.push('Body tracking was unsure around impact (often motion blur). Filming in slow motion gives better results.');
   if (!v.confident && view === 'auto') warnings.push('Camera angle was hard to tell — check the view below is right.');
   if (ph.idx.impact - ph.idx.top < 4) warnings.push('Few frames were captured in the downswing; impact timing is approximate. Slow-motion video helps.');
   if (ph.cutStart) warnings.push('The clip starts after the club is already moving, so tempo can’t be measured. Leave a second before the swing.');
-  return { engine: ENGINE_VERSION, view: useView, autoView: v.view, viewRatio: v.ratio, handed, seenAs: D.handed, mirrored: !!opts.mirrored, club: opts.club || '', phases: ph.times, idx: ph.idx,
+  return { engine: ENGINE_VERSION, view: useView, autoView: v.view, viewRatio: v.ratio, handed, seenAs: ph.seenAs, trailDir: D.trailDir, handChoice: opts.hand || '', mirrored: !!opts.mirrored, club: opts.club || '', phases: ph.times, idx: ph.idx,
     metrics: metrics.map(m => inWords(m, handed)), issues: diagnose(metrics).map(i => inWords(i, handed)), score: postureScore(metrics), rhythm: rhythmOf(ph), warnings };
 }
 
@@ -275,10 +296,10 @@ function nearestIdx(S, t) { let b = 0; for (let i = 1; i < S.n; i++) if (Math.ab
 export function compareSwings(you, model) {
   const SU = prepare(you.frames, you.W, you.H), SM = prepare(model.frames, model.W, model.H);
   const view = you.view;
-  const DU = directions(SU, you.idx, you.autoView), DM = directions(SM, model.idx, model.autoView);
+  const DU = directions(SU, you.idx, you.autoView, you.seenAs), DM = directions(SM, model.idx, model.autoView, model.seenAs);
   const rows = PHASES.map(ph => {
-    const au = steadyAngles(SU, nearestIdx(SU, you.phases[ph.id]), DU.handed, view, DU);
-    const am = steadyAngles(SM, nearestIdx(SM, model.phases[ph.id]), DM.handed, view, DM);
+    const au = steadyAngles(SU, nearestIdx(SU, you.phases[ph.id]), you.seenAs, view, DU);
+    const am = steadyAngles(SM, nearestIdx(SM, model.phases[ph.id]), model.seenAs, view, DM);
     const items = au.map((x, j) => ({ ...x, you: x.v, model: am[j].v, diff: x.v - am[j].v }))
       .filter((x, j) => x.conf >= 0.5 && am[j].conf >= 0.5 && (!COMPARE_AT[x.id] || COMPARE_AT[x.id].includes(ph.id)));
     return { phase: ph.id, label: ph.label, items };
@@ -293,7 +314,7 @@ export function compareSwings(you, model) {
     const mm = model.metrics.find(x => x.id === m.id);
     return mm ? { id: m.id, label: m.label, you: m.display, model: mm.display, status: m.status, modelStatus: mm.status, phase: m.phase } : null;
   }).filter(Boolean);
-  return { sameView: you.view === model.view, mirrored: DU.handed !== DM.handed, rows, top, metrics };
+  return { sameView: you.view === model.view, mirrored: DU.trailDir !== DM.trailDir, rows, top, metrics };
 }
 
 const LR_PAIRS = [[1, 4], [2, 5], [3, 6], [7, 8], [9, 10], [11, 12], [13, 14], [15, 16], [17, 18], [19, 20], [21, 22], [23, 24], [25, 26], [27, 28], [29, 30], [31, 32]];
@@ -307,14 +328,14 @@ export function matchTime(you, model, t) {
 }
 /**
  * The model's skeleton placed over your video at your time t: same swing position (timed to your phases),
- * mirrored if handedness differs, scaled to your torso and anchored at your hips at address.
+ * mirrored if the two swing opposite ways on screen, scaled to your torso and anchored at your hips at address.
  * Returns normalized landmarks for your video, or null.
  */
 export function ghostPose(you, model, t) {
   const f = nearestFrame(model.frames, matchTime(you, model, t), 0.25);
   const fa = nearestFrame(model.frames, model.phases.address, 0.25), ua = nearestFrame(you.frames, you.phases.address, 0.25);
   if (!f || !fa || !ua) return null;
-  const mirror = you.seenAs !== model.seenAs;
+  const mirror = you.trailDir !== model.trailDir;
   const toPx = lm => {
     let pts = lm.map(l => [l[0] * model.W, l[1] * model.H]);
     if (mirror) { pts = pts.map(p => [model.W - p[0], p[1]]); for (const [a, b] of LR_PAIRS) [pts[a], pts[b]] = [pts[b], pts[a]]; }

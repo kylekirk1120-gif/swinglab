@@ -263,7 +263,7 @@ test('swing finder cuts a slow-motion pro clip shown twice', () => {
 });
 
 console.log('Real tour-pro swings (slow motion, about 8x slower than life)');
-const { PRO, proSwing, analyzePro, withFault } = await import('./real-swing.mjs');
+const { PRO, proSwing, otherSide, analyzePro, withFault } = await import('./real-swing.mjs');
 const { FAULTS, MISSES, missCauses, sided } = await import('../js/faults.js');
 const { CHECKS } = await import('../js/checks.js');
 const { FAULT_SHAPES, faultPicture } = await import('../js/figures.js');
@@ -283,9 +283,11 @@ test('the pro still reads clean when thinned to an ordinary 27 frames a second',
   for (const name of PRO) for (const [hand, lefty] of HANDS) for (const from of [0, 1, 2]) { const s = proSwing(name, { lefty, every: 3, from }), a = analyzePro(s);
     assert.equal(a.error, undefined, `${name} ${hand}: ${a.error}`); near(a.phases.impact, s.truth.impact, 0.45, `${name} impact`); assert.ok(a.score >= 9, `${name} ${hand} from ${from}: ${a.score} ${a.issues.map(i => i.id)}`); }
 });
-test('no fault makes the app mistake which hand the golfer plays', () => {
-  for (const [id, shape] of Object.entries(FAULT_SHAPES)) for (const name of PRO.filter(n => (shape[0] === 'dtl') === n.endsWith('dtl'))) for (const [hand, lefty] of HANDS)
-    assert.equal(analyzePro(withFault(proSwing(name, { lefty }), shape)).handed, lefty ? 'left' : 'right', `${id}, ${name} ${hand}`);
+test('no fault makes the app mistake which hand the golfer plays, whichever side the camera is on', () => {
+  for (const [id, shape] of Object.entries(FAULT_SHAPES)) for (const name of PRO.filter(n => (shape[0] === 'dtl') === n.endsWith('dtl'))) for (const [hand, lefty] of HANDS) {
+    const s = withFault(proSwing(name, { lefty }), shape);
+    assert.equal(analyzePro(s).handed, lefty ? 'left' : 'right', `${id}, ${name} ${hand}`); assert.equal(analyzePro(otherSide(s)).handed, lefty ? 'right' : 'left', `${id}, ${name} ${hand}, other side`);
+  }
 });
 test('picking the wrong camera angle by hand does not change which hand the golfer plays', () => {
   for (const name of PRO) for (const [hand, lefty] of HANDS) for (const view of ['faceon', 'dtl']) { const s = proSwing(name, { lefty }); assert.equal(analyzeFrames(s.frames, s.W, s.H, view).handed, lefty ? 'left' : 'right', `${name} ${hand} as ${view}`); }
@@ -359,6 +361,46 @@ test('a lefty filmed by a camera that mirrors the video: same numbers, and still
 });
 test('words follow the golfer: the lead arm is the left arm for a righty and the right arm for a lefty', () => {
   assert.equal(sided('Lead arm bent, trail knee out', 'right'), 'Left arm bent, right knee out'); assert.equal(sided('Lead arm bent, trail knee out', 'left'), 'Right arm bent, left knee out');
+});
+
+console.log('Filmed from the other side: the target side, or behind the golfer\'s back');
+const values = a => a.metrics.map(m => [m.id, m.value]), flagged = a => a.issues.map(i => i.id);
+test('the hand is still read right (also at an ordinary frame rate), and the same swing gets the same numbers', () => {
+  for (const name of PRO) for (const [hand, lefty] of HANDS) for (const [every, from] of [[1, 0], [3, 0], [3, 1], [3, 2]]) {
+    const s = proSwing(name, { lefty, every, from }), usual = analyzePro(s), other = analyzePro(otherSide(s)), what = `${name} ${hand} 1/${every}+${from}`;
+    assert.equal(other.handed, lefty ? 'right' : 'left', what);
+    assert.deepEqual(values(other), values(usual).filter(([id]) => id !== 'heelUp' || name.endsWith('fo')), what); // from the target side the front foot hides the back heel
+  }
+});
+test('a lefty filmed from there is not marked down for folding the left arm or coming up on the left foot, and a really bent right arm is caught', () => {
+  for (const name of PRO) { const a = analyzePro(otherSide(proSwing(name))); assert.equal(a.handed, 'left'); assert.deepEqual(flagged(a).filter(id => ['bentLeadArm', 'flatFoot'].includes(id)), [], name);
+    const bent = analyzePro(otherSide(withFault(proSwing(name), FAULT_SHAPES.bentLeadArm))).issues.find(i => i.id === 'bentLeadArm'); assert.equal(bent && bent.title, 'Bent right arm at the top', name); }
+});
+test('compare and the ghost go by the way the swing moves on the screen', () => {
+  const full = s => ({ ...s, ...analyzePro(s) });
+  for (const name of PRO) { const pro = full(proSwing(name)), lefty = full(otherSide(proSwing(name))), righty = full(otherSide(proSwing(name, { lefty: true })));
+    assert.equal(compareSwings(lefty, pro).mirrored, false, name); assert.equal(compareSwings(righty, pro).mirrored, true, name);
+    for (const you of [lefty, righty]) assert.deepEqual(compareSwings(you, pro).top.map(d => d.text), [], name);
+    const t = lefty.phases.top, ghost = ghostPose(lefty, pro, t), body = lefty.frames.find(f => f.t === t).lm;
+    for (const k of [15, 16]) near(ghost[k][0], (body[15][0] + body[16][0]) / 2, 0.05, `${name} ghost hands`); }
+});
+
+console.log('Back heel and picking the hand');
+test('moving or zooming the phone during the swing does not make the back foot look flat, and a foot that is flat is still caught', () => {
+  const moving = (s, up, zoom) => { const { address, finish } = analyzePro(s).phases; return { ...s, frames: s.frames.map(f => {
+    const k = Math.max(0, Math.min(1, (f.t - address) / (finish - address))), z = 1 + (zoom - 1) * k; return { ...f, lm: f.lm.map(p => [0.5 + (p[0] - 0.5) * z, 0.5 + (p[1] - 0.5) * z + up * k, p[2]]) }; }) }; };
+  for (const name of PRO) for (const [hand, lefty] of HANDS) for (const [up, zoom] of [[0, 1], [0.08, 1], [-0.08, 1], [0, 1.15]]) { const s = proSwing(name, { lefty }), what = `${name} ${hand} moved ${up}, zoom ${zoom}`;
+    assert.ok(!flagged(analyzePro(moving(s, up, zoom))).includes('flatFoot'), what);
+    // from behind, the front foot is half hidden, so there a flat foot is only sure to be caught when the phone is still
+    if (name.endsWith('fo') || (!up && zoom === 1)) assert.ok(flagged(analyzePro(moving(withFault(s, FAULT_SHAPES.flatFoot), up, zoom))).includes('flatFoot'), `${what}, flat`); }
+});
+test('picking the hand: if the body clearly shows the other one (a mirrored video), only the words change; if it shows neither, you decide', () => {
+  const grade = (s, opts) => analyzeFrames(s.frames, s.W, s.H, 'auto', { club: s.club, ...opts });
+  for (const name of PRO) { const s = proSwing(name), a = grade(s, { hand: 'left' }); assert.equal(a.handed, 'left'); assert.equal(a.seenAs, 'right'); assert.deepEqual(values(a), values(grade(s, {})));
+    assert.match(a.metrics.find(m => m.id === 'leadArmTop').label, /Right arm/);
+    const blurry = { ...s, frames: s.frames.map((f, i) => { const o = otherSide(s).frames; return { ...f, lm: f.lm.map((p, k) => p.map((c, j) => (c + o[i].lm[k][j]) / 2)) }; }) }; // left and right can't be told apart
+    for (const hand of ['left', 'right']) { const b = grade(blurry, { hand }); assert.equal(b.handed, hand, name); assert.equal(b.seenAs, hand, name); }
+    assert.equal(grade(blurry, { hand: 'left', mirrored: true }).seenAs, 'right', name); }
 });
 
 console.log('Every fault picture: the same fault added to the real pro swing is caught (both hands)');

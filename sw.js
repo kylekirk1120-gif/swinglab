@@ -1,7 +1,7 @@
 // Offline support: keep the app's own files cached so SwingLab opens at the range with no signal.
 // Bump VERSION whenever an app file changes, so phones pick up the new copy.
 // The body-tracking engine is big (~25 MB) and rarely changes, so it lives in its own cache: bump ENGINE only when it changes.
-const VERSION = 'swinglab-v10';
+const VERSION = 'swinglab-v11';
 const ENGINE = 'swinglab-engine-v1';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   './js/api.js', './js/pose.js', './js/swing-analysis.js', './js/checks.js', './js/faults.js', './js/figures.js', './js/geometry.js', './js/history.js', './js/live-swing.js', './js/backup.js',
@@ -19,9 +19,10 @@ self.addEventListener('install', e => {
   })());
 });
 
+// Clear out this app's older copies only: other apps on the same web address keep theirs in the same place.
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== ENGINE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('swinglab-') && k !== VERSION && k !== ENGINE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 

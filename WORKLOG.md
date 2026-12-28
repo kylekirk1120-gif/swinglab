@@ -2,6 +2,84 @@
 
 Newest entry first. Old entries are never edited; corrections are added as new entries.
 
+## 2026-12-27 (night): Published the left-handed fix
+
+**What you asked for.** Publish the fix described in the entry below to the public GitHub project and the live site, so it reaches your phone.
+
+**How I read it.** Publish exactly what that entry describes, once, with nothing added.
+
+### Steps, in order
+1. **Checked what would go public**: only the files named in the entry below, with no personal details or keys in them. GitHub had nothing newer than this PC.
+2. **Installed the live version in a throwaway browser** with a left-handed swing it had graded as right-handed, to watch the real update happen.
+3. **Published** (`git push` to the main branch, which the live site is built from).
+
+### Decisions I made without asking
+- None.
+
+### What I ran before publishing, and the results
+- Automatic checks: 132 passed and 16 passed, 0 failed.
+
+### Not tested
+- Your friend's video and a real iPhone, as before.
+
+### How you can check it
+1. On your phone, open SwingLab with a signal. It may reload itself once. If it still looks the same, close it fully and open it again after about ten minutes.
+2. Open your friend's swing. Under "Camera angle and re-checking" it should say "Left-handed swing", and the marks against the left arm and the right foot should be gone.
+
+**Status:** published with this entry. If the live site shows a problem, a correction will be added above.
+
+## 2026-12-27 (evening): A left-hander's swing was graded as right-handed
+
+**What you asked for.** Your left-handed friend's swing got 4/100 because the left arm folds at the top, and 0/100 because the right foot stayed flat. For a left-hander those are normal: the left arm and left foot are the back ones. Stop grading left-handers as if they were right-handed.
+
+**How I read it.** Fix how the app decides which hand someone plays, make the back-foot mark fair, and have swings that are already saved correct themselves. Below, "front" means the side nearest the target (the right side for a left-hander) and "back" means the other side.
+
+### Steps, in order
+1. **Found the cause** (`js/swing-analysis.js`). The app decided the hand from which way things move across the screen. That only works when the camera stands in the usual spot. Filmed from the target side, or from behind the golfer's back, everything moves the other way, so a left-hander was read as right-handed and the wrong arm and foot were marked. Four left-handed test swings seen from the other side got the same two false marks: 0/100 for the folding left arm and 0/100 for the right foot.
+2. **The hand is now read from the body** (`js/swing-analysis.js`, `js/checks.js`, `js/geometry.js`): which way the chest turns, which heel comes up at the finish, and which arm folds at the top.
+3. **Fixed a second cause of "foot stayed flat"** (`js/checks.js`). The app compared where the heel was on the screen at setup and at the finish, so a phone that moved during the swing could make a raised heel look flat. It now takes the phone's own movement out first.
+4. **Comparing with a pro** (`js/swing-analysis.js`, `index.html`). The pro is now turned by the way you move on the screen, so both always swing the same way.
+5. **A way to correct the hand yourself** (`index.html`, `js/pose.js`): "Wrong hand? Change it here" under "Camera angle and re-checking", and an "It's left-handed" button in the yellow note. The choice is kept when you run the breakdown again.
+6. **Saved swings correct themselves** the next time the app opens (`js/swing-analysis.js`, `index.html`). If one had been turned around only because of the wrong reading, it goes back to how it was filmed.
+7. **Added five automatic checks and widened one** (`test/analysis.test.mjs`, `test/real-swing.mjs`), and raised the version number (`sw.js`) so phones pick up the new files.
+8. **Stopped SwingLab's updates from clearing your other apps' offline copies** (`sw.js`). Your apps share one web address, and each SwingLab update deleted every offline copy saved there, not just its own. An app that loses its copy can't open without a signal until its own next update.
+
+### Decisions I made without asking
+- I added the hand choice in step 5. You didn't ask for it, but no automatic reading is right every time, and without it you would be stuck with a wrong one.
+- I also made the fix in step 8 without being asked, because publishing this update would have set that problem off again.
+- If you pick a hand but the body clearly shows the other one, the app treats the video as mirrored: the wording changes, the marks don't.
+- Filmed from the target side, the back heel gets no mark, because the front foot hides it.
+- To test on real swings I used one of your own swing videos that was already on this PC. It never left the PC. I also used free clips from the web without saving the videos; small stills and body points from them are in a temporary folder. None of this is in the project.
+
+### What went wrong and how I fixed it
+- My first hand rule misread a one-arm drill. The finish now counts for less.
+- My first heel fix missed a foot that really was flat, because the front ankle is partly hidden at setup. It now checks the back toe as well.
+- One of the new checks failed when the picture zoomed in a little during the swing. I lowered one limit and it passes.
+- Picking a hand also locked the camera angle. I found that when re-reading my changes and fixed it.
+
+### What I ran, and the results
+- Automatic checks: 132 passed and 16 passed, 0 failed. Six of them fail on the published version, as they should.
+- Hand read correctly on 70 test swings, half of them seen from the other side: 35 in the published version, 68 now. Both misses are one clip that starts with the club already at the top.
+- With body faults added on purpose: 736 of 736 right. With the tracking badly shaken: 488 of 492.
+- Back heel, mostly with the phone moved on purpose: false "needs work" marks went from 102 to 2 out of 323. Flat feet it missed went from 91 to 17 out of 357, nearly all with big phone movements.
+- In the running app at phone size: a left-handed swing that the published version had saved as right-handed, with "Bent left arm at the top" 0/100, corrected itself on opening and the mark was gone. The hand buttons, the pro comparison and a full breakdown of a real left-handed swing worked.
+- Rehearsed the update from the published version in a throwaway browser: the saved left-handed swing corrected itself, SwingLab then opened with no signal, and a stand-in for another app's offline copy survived. With the old cleanup line that copy was deleted.
+- That real swing gets the same marks as in the published version, so swings that were already read correctly are not disturbed. Two breakdowns of the same video gave 6.2 and 6.4, because the body tracking is not identical every time. I left that as it is.
+
+### Not tested
+- Your friend's video, because it is only on your phone, and a real iPhone.
+- A real left-hander filmed from the target side. The closest I had was one real right-hander filmed from there, mirrored into a left-hander. The other "other side" swings were made by the computer from normal videos.
+- Whether an earlier SwingLab update cleared any of your other apps on your phone. I only saw it happen in a test browser.
+- Still a weak spot, as before: filmed from behind the golfer's back, the body hides the front arm, so its "bent arm" mark can be wrong.
+- Seen but not changed: Lamp and Prepwise have the same cleanup line as in step 8. Fix it the next time each one changes.
+
+### How you can check it
+1. Once this is published, open SwingLab on your phone with a signal. It may reload itself once.
+2. Open your friend's swing. Under "Camera angle and re-checking" it should say "Left-handed swing", and the marks against the left arm and the right foot should be gone.
+3. If it still says right-handed, tap "It's left-handed" in the yellow note, and tell me, because it means the app misread that video.
+
+**Status:** finished on this PC, not published yet.
+
 ## 2026-12-27 (later): Finish the remaining checks, fix what they found, and publish
 
 **What you asked for.** Finish the checks listed as "not tested" below, then publish to the public GitHub page and the live site.

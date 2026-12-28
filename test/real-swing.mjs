@@ -16,6 +16,15 @@ export function proSwing(name, { lefty = false, every = 1, from = 0 } = {}) {
   });
   return { ...s, frames };
 }
+/** The camera moved to the opposite side: the target side, or behind the golfer's back. The outline on the screen is the same,
+ *  but what was the left side is now the right side, so a right-hander's swing becomes a left-hander's. */
+export function otherSide(swing) {
+  const PAIRS = [[1, 4], [2, 5], [3, 6], [7, 8], ...Array.from({ length: 11 }, (_, k) => [9 + 2 * k, 10 + 2 * k]), [31, 32]];
+  return { ...swing, frames: swing.frames.map(f => {
+    const lm = [...f.lm]; for (const [l, r] of PAIRS) [lm[l], lm[r]] = [lm[r], lm[l]];
+    return { ...f, lm, turn: f.turn.map(d => 180 - d) };
+  }) };
+}
 export const analyzePro = (s, view = 'auto') => analyzeFrames(s.frames, s.W, s.H, view, { club: s.club });
 
 /** The same swing with a fault from the fault pictures (figures.js) added around its position; it fades out toward the positions before and after. */

@@ -1,6 +1,6 @@
 // Runs MediaPipe Pose over a swing video, on the device, and hands the landmarks to the analysis engine.
 import { PoseLandmarker, FilesetResolver } from '../vendor/mediapipe/vision_bundle.mjs';
-import { analyzeFrames, PHASES, drawPose, nearestFrame, findSwings, checkFraming, compareSwings, ghostPose, clipSpeedWarning, ENGINE_VERSION } from './swing-analysis.js';
+import { analyzeFrames, PHASES, findSwings, closerLooks, ENGINE_VERSION } from './swing-analysis.js';
 
 const WASM = new URL('../vendor/mediapipe/wasm', import.meta.url).href;
 const MODEL = new URL('../models/pose_landmarker_full.task', import.meta.url).href;
@@ -49,6 +49,12 @@ function stillMaker(v) {
   };
 }
 
+/** Which way the shoulders and hips face, in degrees, from the tracker's 3-D points (seen from above). */
+function headings(world) {
+  const heading = (l, r) => +(Math.atan2(world[l].z - world[r].z, world[l].x - world[r].x) * 180 / Math.PI).toFixed(1);
+  return [heading(11, 12), heading(23, 24)];
+}
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function once(el, ev, ms = 8000) {
   return new Promise((res, rej) => {
@@ -60,17 +66,21 @@ function once(el, ev, ms = 8000) {
 /** Seek and wait for the frame. Returns the decoded frame's own timestamp when the browser reports it, else null. */
 async function seek(v, t) {
   if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) return null;
+  // Listen for the new frame before jumping: it is often on screen before 'seeked' fires, and then listening afterwards waits for nothing.
+  const shown = v.requestVideoFrameCallback && new Promise(r => v.requestVideoFrameCallback((now, md) => r(md.mediaTime)));
   const p = once(v, 'seeked');
   v.currentTime = t;
   await p;
-  // Make sure the new frame is actually decoded before we read it.
-  if (v.requestVideoFrameCallback) return Promise.race([new Promise(r => v.requestVideoFrameCallback((now, md) => r(md && md.mediaTime))), sleep(60).then(() => null)]);
-  return null;
+  if (!shown) return null;
+  const at = await Promise.race([shown, sleep(60).then(() => null)]);
+  if (at == null || Math.abs(at - t) < 0.3) return at;
+  await sleep(60); return null; // that was a late frame from before the jump: give the right one time to be decoded
 }
 
 /**
  * Analyze a swing video.
- * opts: { fps, view ('auto'|'faceon'|'dtl'), club, clip:{start,end} (part of a longer video), onProgress(fraction, label), signal }
+ * opts: { fps, view ('auto'|'faceon'|'dtl'), club, mirrored, clip:{start,end} (part of a longer video), maxFrames (fewer = faster),
+ *   stills:false (skip the step-through pictures; they are made when the swing is opened), onProgress(fraction, label), signal }
  * returns analysis object to store on the swing record.
  */
 export function analyzeSwing(blob, opts = {}) { return exclusive(() => analyzeSwingNow(blob, opts), opts.onProgress); }
@@ -110,11 +120,11 @@ async function analyzeSwingNow(blob, opts) {
       // the golfer standing still, which would confuse the swing timing. Keep one sample per real frame.
       const ft = mt != null && isFinite(mt) ? mt : v.currentTime;
       if (mt != null && frames.has(Math.round(ft * 1000))) return;
-      if (still) await stills.add(ft);
+      if (still && opts.stills !== false) await stills.add(ft);
       ts += 40; // VIDEO mode needs increasing timestamps
       const r = lm.detectForVideo(v, ts);
       const pts = r && r.landmarks && r.landmarks[0];
-      frames.set(Math.round(ft * 1000), pts ? { t: ft, lm: pts.map(p => [+p.x.toFixed(4), +p.y.toFixed(4), +(p.visibility ?? 1).toFixed(2)]) } : { t: ft, lm: null });
+      frames.set(Math.round(ft * 1000), pts ? { t: ft, lm: pts.map(p => [+p.x.toFixed(4), +p.y.toFixed(4), +(p.visibility ?? 1).toFixed(2)]), turn: headings(r.worldLandmarks[0]) } : { t: ft, lm: null });
     };
     const list = () => [...frames.values()].filter(f => f && f.lm).sort((a, b) => a.t - b.t);
 
@@ -125,7 +135,7 @@ async function analyzeSwingNow(blob, opts) {
     for (const [k, t] of coarse.entries()) { await sample(t, k % 2 === 0); progress(0.05 + 0.35 * done / total, 'Finding your swing…'); }
     if (list().length < 5) throw new Error('No golfer found in this video. Make sure your whole body is in frame.');
 
-    // Pass 2: every frame (up to ~200) through the swing itself.
+    // Pass 2: every frame (up to a limit) through the swing itself.
     const rough = analyzeFrames(list(), W, H);
     let a0 = c0, a1 = dur;
     if (!rough.error) {
@@ -133,14 +143,14 @@ async function analyzeSwingNow(blob, opts) {
       a0 = rough.phases.address - 0.35 * span; a1 = rough.phases.finish + 0.25 * span;
     }
     a0 = Math.max(c0, a0); a1 = Math.min(dur, a1);
-    const step = Math.max(1 / fps, (a1 - a0) / 200);
+    const step = Math.max(1 / fps, (a1 - a0) / (opts.maxFrames || 200));
     const dense = []; for (let t = a0; t <= a1; t += step) dense.push(t);
     done = 0; total = dense.length;
     const every = Math.ceil(dense.length / 100);
     for (const [k, t] of dense.entries()) { await sample(t, k % every === 0); progress(0.4 + 0.5 * done / total, 'Tracking your body through the swing…'); }
 
     const all = list();
-    const result = analyzeFrames(all, W, H, opts.view || 'auto', { club: opts.club });
+    const result = analyzeFrames(all, W, H, opts.view || 'auto', { club: opts.club, mirrored: opts.mirrored });
     if (result.error) throw new Error(result.error);
 
     progress(0.92, 'Building your report…');
@@ -195,7 +205,7 @@ export async function buildStills(blob, analysis, onStill) {
     v.src = url;
     await once(v, 'loadeddata', 15000);
     if (v.duration === Infinity) { v.currentTime = 1e101; await once(v, 'durationchange').catch(() => {}); }
-    // The six positions first, then the gaps between them, coarse to fine, so the pictures are useful right away.
+    // The swing positions first, then the gaps between them, coarse to fine, so the pictures are useful right away.
     const f = analysis.frames, n = Math.ceil(f.length / 100), stills = stillMaker(v), seen = new Set(), order = [];
     const want = t => { const k = Math.round(t * 1000); if (!seen.has(k)) { seen.add(k); order.push(t); } };
     Object.values(analysis.phases).forEach(want);
@@ -207,16 +217,16 @@ export async function buildStills(blob, analysis, onStill) {
   }
 }
 
-/** Re-grade stored frames (new camera view, club, or a newer engine) — no re-tracking needed. */
-export function regrade(analysis, view, club = analysis.club) {
-  const r = analyzeFrames(analysis.frames, analysis.W, analysis.H, view, { club });
+/** Re-grade stored frames (new camera view, club, mirrored video, or a newer engine) — no re-tracking needed. */
+export function regrade(analysis, view, club = analysis.club, mirrored = analysis.mirrored) {
+  const r = analyzeFrames(analysis.frames, analysis.W, analysis.H, view, { club, mirrored });
   if (r.error) return { ...analysis, engine: ENGINE_VERSION };
   return { ...analysis, ...r, viewChoice: view };
 }
 
 /**
  * Range session: scan a long recording and return each full swing as {start, end, impact}.
- * Samples about 7 times a second (enough to see each swing's shape), so a 5-minute session is ~2000 frames.
+ * Looks about 7 times a second (a 5-minute session is ~2000 looks), then again more closely wherever the hands moved fast.
  */
 export function scanSession(blob, opts = {}) { return exclusive(() => scanSessionNow(blob, opts), opts.onProgress); }
 async function scanSessionNow(blob, opts) {
@@ -236,14 +246,23 @@ async function scanSessionNow(blob, opts) {
     const dur = v.duration, W = v.videoWidth, H = v.videoHeight;
     if (!isFinite(dur) || !W) throw new Error("This video couldn't be read.");
     const step = Math.max(0.14, dur / 3000), frames = [];
-    for (let t = 0, k = 0, n = Math.ceil(dur / step); t < dur; t += step, k++) {
+    const look = async t => {
       check();
       await seek(v, t);
       ts += 40;
       const r = lm.detectForVideo(v, ts), pts = r && r.landmarks && r.landmarks[0];
       if (pts) frames.push({ t: v.currentTime, lm: pts.map(p => [p.x, p.y, p.visibility ?? 1]) });
-      if (k % 5 === 0) progress(k / n, `Looking for swings… ${Math.round(t)}s of ${Math.round(dur)}s`);
+    };
+    for (let t = 0, k = 0, n = Math.ceil(dur / step); t < dur; t += step, k++) {
+      await look(t);
+      if (k % 5 === 0) progress(0.8 * k / n, `Looking for swings… ${Math.round(t)}s of ${Math.round(dur)}s`);
     }
+    const closer = closerLooks(frames, W, H);
+    for (const [k, t] of closer.entries()) {
+      await look(t);
+      if (k % 5 === 0) progress(0.8 + 0.2 * k / closer.length, 'Taking a closer look at the swings…');
+    }
+    frames.sort((a, b) => a.t - b.t);
     progress(1, 'Done');
     return { duration: dur, W, H, frames, swings: findSwings(frames, W, H) };
   } finally {
@@ -256,5 +275,3 @@ export async function liveTracker() {
   const lm = await getLandmarker();
   return v => { if (!v.videoWidth || v.readyState < 2) return null; ts += 40; const r = lm.detectForVideo(v, ts); const p = r && r.landmarks && r.landmarks[0]; return p ? p.map(q => [q.x, q.y, q.visibility ?? 1]) : null; };
 }
-
-export { drawPose, nearestFrame, PHASES, checkFraming, compareSwings, ghostPose, clipSpeedWarning, ENGINE_VERSION };

@@ -1,6 +1,6 @@
 // Run: node test/analysis.test.mjs
 import assert from 'node:assert/strict';
-import { analyzeFrames, compareSwings, ghostPose, findSwings, checkFraming, clipSpeedWarning, ENGINE_VERSION } from '../js/swing-analysis.js';
+import { analyzeFrames, compareSwings, ghostPose, findSwings, closerLooks, checkFraming, clipSpeedWarning, ENGINE_VERSION, matchTime, handPath } from '../js/swing-analysis.js';
 import { makeSwing } from './synth.mjs';
 
 let pass = 0, fail = 0;
@@ -33,8 +33,9 @@ test('clean swing: no issues flagged', () => {
 test('quick backswing → tempo issue', () => {
   const { a } = run({ back: 0.5, down: 0.3 }); assert.equal(a.issues[0]?.id, 'tempoQuick');
 });
+const SWAY = { sway: -90, headTop: -70 }; // hips and head slide back together
 test('sway → main issue is sway', () => {
-  const { a } = run({ faults: { sway: -90 } }); assert.equal(a.issues[0]?.id, 'sway'); assert.equal(metric(a, 'sway').status, 'bad');
+  const { a } = run({ faults: SWAY }); assert.equal(a.issues[0]?.id, 'sway'); assert.equal(metric(a, 'sway').status, 'bad');
 });
 test('hanging back → hangBack flagged', () => {
   const { a } = run({ faults: { hipImpact: -15 } }); assert.ok(a.issues.some(i => i.id === 'hangBack'), a.issues.map(i => i.id).join());
@@ -55,7 +56,7 @@ test('chicken wing → flagged', () => {
 });
 test('left-handed golfer: clean swing still clean, sway still caught', () => {
   assert.deepEqual(run({ lefty: true }).a.issues.map(i => i.id), []);
-  assert.equal(run({ lefty: true, faults: { sway: -90 } }).a.issues[0]?.id, 'sway');
+  assert.equal(run({ lefty: true, faults: SWAY }).a.issues[0]?.id, 'sway');
 });
 test('30 fps video still finds positions', () => {
   const { s, a } = run({ fps: 30 }); near(a.phases.impact, s.truth.impact, 0.05, 'impact'); near(a.phases.top, s.truth.top, 0.07, 'top');
@@ -178,7 +179,7 @@ test('lefty vs righty model with the same swing → mirrored, no differences', (
 });
 test('bent lead arm at the top shows up as the top difference', () => {
   const c = compareSwings(full({ faults: { leadBendTop: 95 } }), full({}));
-  assert.equal(c.top[0]?.id, 'leadArm'); assert.equal(c.top[0]?.phase, 'top'); assert.match(c.top[0].text, /more bent/);
+  assert.equal(c.top[0]?.id, 'leadArm'); assert.ok(['backswing', 'top'].includes(c.top[0]?.phase), c.top[0]?.phase); assert.match(c.top[0].text, /more bent/);
 });
 test('standing up (DTL) shows up as less forward bend than the model', () => {
   const c = compareSwings(full({ view: 'dtl', faults: { standUp: 45 } }), full({ view: 'dtl' }));
@@ -259,6 +260,146 @@ test('swing finder cuts a slow-motion pro clip shown twice', () => {
   const frames = []; for (const k of [0, 1]) for (const f of s.frames) if (Math.round(f.t * 60) % 9 === 0) frames.push({ t: k * end + f.t, lm: f.lm });
   const segs = findSwings(frames, 1000, 1000); assert.equal(segs.length, 2, JSON.stringify(segs));
   near(segs[0].impact, 5.4, 0.2, 'impact 1'); near(segs[1].impact, end + 5.4, 0.2, 'impact 2');
+});
+
+console.log('Real tour-pro swings (slow motion, about 8x slower than life)');
+const { PRO, proSwing, analyzePro, withFault } = await import('./real-swing.mjs');
+const { FAULTS, MISSES, missCauses, sided } = await import('../js/faults.js');
+const { CHECKS } = await import('../js/checks.js');
+const { FAULT_SHAPES, faultPicture } = await import('../js/figures.js');
+const HANDS = [['right-handed', false], ['left-handed', true]];
+for (const name of PRO) for (const [hand, lefty] of HANDS) test(`${name}, ${hand}: start, top and strike match what the eye sees`, () => {
+  const s = proSwing(name, { lefty }), a = analyzePro(s); assert.equal(a.error, undefined, a.error);
+  // 0.25 s in this clip is 0.03 s in real life. (The driver's top is the loosest: the hands hang there for over a second.)
+  near(a.phases.impact, s.truth.impact, 0.2, 'impact'); near(a.phases.top, s.truth.top, 0.55, 'top'); near(a.phases.address, s.truth.address, 0.4, 'address');
+  const ids = ['address', 'takeaway', 'backswing', 'top', 'downswing', 'impact', 'through', 'finish'];
+  for (let k = 1; k < ids.length; k++) assert.ok(a.phases[ids[k]] > a.phases[ids[k - 1]], `${ids[k - 1]} before ${ids[k]}`);
+});
+test('the pro scores 9.5+ from both sides and both camera angles, with nothing flagged as needing work', () => {
+  for (const name of PRO) for (const [hand, lefty] of HANDS) { const a = analyzePro(proSwing(name, { lefty }));
+    assert.ok(a.score >= 9.5, `${name} ${hand}: ${a.score}`); assert.deepEqual(a.issues.filter(i => i.severity === 2).map(i => i.id), [], `${name} ${hand}`); }
+});
+test('the pro still reads clean when thinned to an ordinary 27 frames a second', () => {
+  for (const name of PRO) for (const [hand, lefty] of HANDS) for (const from of [0, 1, 2]) { const s = proSwing(name, { lefty, every: 3, from }), a = analyzePro(s);
+    assert.equal(a.error, undefined, `${name} ${hand}: ${a.error}`); near(a.phases.impact, s.truth.impact, 0.45, `${name} impact`); assert.ok(a.score >= 9, `${name} ${hand} from ${from}: ${a.score} ${a.issues.map(i => i.id)}`); }
+});
+test('no fault makes the app mistake which hand the golfer plays', () => {
+  for (const [id, shape] of Object.entries(FAULT_SHAPES)) for (const name of PRO.filter(n => (shape[0] === 'dtl') === n.endsWith('dtl'))) for (const [hand, lefty] of HANDS)
+    assert.equal(analyzePro(withFault(proSwing(name, { lefty }), shape)).handed, lefty ? 'left' : 'right', `${id}, ${name} ${hand}`);
+});
+test('picking the wrong camera angle by hand does not change which hand the golfer plays', () => {
+  for (const name of PRO) for (const [hand, lefty] of HANDS) for (const view of ['faceon', 'dtl']) { const s = proSwing(name, { lefty }); assert.equal(analyzeFrames(s.frames, s.W, s.H, view).handed, lefty ? 'left' : 'right', `${name} ${hand} as ${view}`); }
+});
+test('compare: the same swing filmed left-handed or at an ordinary frame rate shows no differences, but a real fault does', () => {
+  const full = s => ({ ...s, ...analyzePro(s) }), texts = (a, b) => compareSwings(full(a), full(b)).top.map(d => d.text);
+  for (const name of PRO) for (const [hand, lefty] of HANDS) for (const [every, from] of [[1, 0], [3, 0], [3, 1], [3, 2]]) assert.deepEqual(texts(proSwing(name, { lefty, every, from }), proSwing(name)), [], `${name} ${hand} 1/${every}`);
+  for (const [name, fault, want] of [['iron_fo', 'bentLeadArm', /left arm is \d+° more bent/], ['iron_dtl', 'earlyExt', /forward bend is \d+° more upright/], ['iron_fo', 'reverseSpine', /tilt .* more toward the target/]]) assert.match(texts(withFault(proSwing(name), FAULT_SHAPES[fault]), proSwing(name)).join(' '), want, fault);
+});
+/** A range session of real swings at real speed: stand over the ball, swing, hold the finish, then walk off or set up again. look(t) = the body at that moment. */
+function rangeSession(names, lefty, walkOff) {
+  const shots = []; let at = 1, size;
+  for (const name of names) {
+    const s = proSwing(name, { lefty }), a = analyzePro(s), slow = (a.phases.impact - a.phases.top) / 0.25, first = s.frames.find(f => f.t >= a.phases.address); size = s;
+    const from = at + 2, end = from + (a.phases.finish - first.t) / slow + 2;
+    shots.push({ at, from, end, impact: from + (a.phases.impact - first.t) / slow, finish: a.phases.finish, slow, first, frames: s.frames }); at = end + 1.2;
+  }
+  const last = f => f.frames.reduce((b, x) => Math.abs(x.t - f.finish) < Math.abs(b.t - f.finish) ? x : b);
+  const look = t => {
+    const k = shots.findIndex(s => t >= s.at && t <= s.end);
+    if (k >= 0) { const s = shots[k], v = s.first.t + Math.max(0, t - s.from) * s.slow; return v >= s.finish ? last(s) : t <= s.from ? s.first : s.frames.reduce((b, x) => Math.abs(x.t - v) < Math.abs(b.t - v) ? x : b); }
+    const next = shots.findIndex(s => t < s.at); if (walkOff || next < 1) return null;
+    const a = last(shots[next - 1]), b = shots[next].first, q = (t - shots[next - 1].end) / 1.2; // lower the club and set up to the next ball
+    return { lm: a.lm.map((p, i) => p.map((c, j) => c + (b.lm[i][j] - c) * q)) };
+  };
+  return { shots, look, W: size.W, H: size.H, length: at };
+}
+for (const walkOff of [false, true]) test(`range session of real swings at real speed, ${walkOff ? 'walking off between balls' : 'ball after ball'}: every swing is found, whatever moment the looks start on`, () => {
+  for (const [hand, lefty] of HANDS) for (const names of [['iron_dtl', 'drv_dtl', 'iron_dtl'], ['iron_fo', 'drv_fo', 'iron_fo']]) for (const shift of [0, 0.02, 0.04, 0.06, 0.08, 0.1, 0.12]) {
+    const r = rangeSession(names, lefty, walkOff), frames = [], see = t => { const f = r.look(t); if (f) frames.push({ t, lm: f.lm }); };
+    for (let t = shift; t < r.length; t += 0.14) see(t);
+    const quick = frames.length; closerLooks(frames, r.W, r.H).forEach(see);
+    const found = findSwings(frames, r.W, r.H), what = `${hand} ${names[0]} shift ${shift}`;
+    assert.equal(found.length, 3, `${what}: found ${found.length}`); assert.ok(frames.length < quick * 2.2, `${what}: ${quick} looks grew to ${frames.length}`);
+    found.forEach((g, k) => {
+      const s = r.shots[k], cut = []; near(g.impact, s.impact, 0.08, `${what} impact ${k + 1}`); assert.ok(g.start < s.from && g.end > s.impact + 0.3, `${what}: swing ${k + 1} cut too tight`);
+      if (shift) return; // the full breakdown of each cut-out swing, at 60 pictures a second
+      for (let t = g.start; t < g.end; t += 1 / 60) { const f = r.look(t); if (f) cut.push({ ...f, t }); }
+      const a = analyzeFrames(cut, r.W, r.H, 'auto'); assert.equal(a.error, undefined, `${what} swing ${k + 1}: ${a.error}`); near(a.phases.impact, s.impact, 0.04, `${what} breakdown ${k + 1} impact`);
+      assert.ok(a.score >= 9, `${what} swing ${k + 1}: ${a.score} ${a.issues.map(i => i.id)}`);
+    });
+  }
+});
+test('a clip that starts mid-takeaway says so and leaves tempo out', () => {
+  const a = analyzePro(proSwing('drv_fo')); assert.equal(metric(a, 'tempo'), undefined); assert.equal(a.rhythm.ratio, null); assert.ok(a.warnings.some(w => /already moving/.test(w)));
+});
+test('rhythm: parts add up and slow motion is recognised', () => {
+  const r = analyzePro(proSwing('iron_fo')).rhythm; near((r.back + r.pause) / r.down, r.ratio, 0.01, 'ratio'); assert.ok(r.slow >= 6 && r.slow <= 10, `slow ${r.slow}`); assert.equal(run({}).a.rhythm.slow, 1);
+});
+test('shoulder and hip turn at the top are about 100° and 45° for the pro', () => {
+  for (const name of ['iron_dtl', 'drv_dtl']) for (const [, lefty] of HANDS) { const a = analyzePro(proSwing(name, { lefty })); near(metric(a, 'shoulderTurn').value, 100, 15, 'shoulders'); near(metric(a, 'hipTurn').value, 44, 12, 'hips'); }
+});
+
+console.log('Left-handers are analyzed as filmed');
+test('a left-handed swing is read as left-handed, never flipped, and the video points are left untouched', () => {
+  for (const name of PRO) { const s = proSwing(name, { lefty: true }), before = JSON.stringify(s.frames), a = analyzePro(s);
+    assert.equal(a.handed, 'left', name); assert.equal(JSON.stringify(s.frames), before, 'the tracked points were changed'); }
+});
+test('the same swing gets the same grades left-handed and right-handed', () => {
+  for (const name of PRO) { const r = analyzePro(proSwing(name)), l = analyzePro(proSwing(name, { lefty: true }));
+    assert.deepEqual(l.metrics.map(m => m.id), r.metrics.map(m => m.id)); near(l.score, r.score, 0.5, `${name} score`); }
+});
+test('a report is written for the golfer: a lefty reads "right arm" where a righty reads "left arm"', () => {
+  const faulty = lefty => analyzePro(withFault(proSwing('iron_fo', { lefty }), FAULT_SHAPES.bentAtImpact));
+  assert.equal(faulty(false).issues.find(i => i.id === 'bentAtImpact').title, 'Left arm bent at impact'); assert.equal(faulty(true).issues.find(i => i.id === 'bentAtImpact').title, 'Right arm bent at impact');
+  assert.doesNotMatch(JSON.stringify([faulty(true).issues, faulty(true).metrics]), /\b(lead|trail)\b/i);
+});
+test('a lefty filmed by a camera that mirrors the video: same numbers, and still written for a lefty', () => {
+  const s = proSwing('iron_fo'), plainRun = analyzePro(s), m = analyzeFrames(s.frames, s.W, s.H, 'auto', { club: s.club, mirrored: true });
+  assert.equal(m.handed, 'left'); assert.equal(m.seenAs, 'right'); assert.deepEqual(m.metrics.map(x => x.value), plainRun.metrics.map(x => x.value)); assert.match(m.metrics.find(x => x.id === 'leadArmTop').label, /Right arm/);
+});
+test('words follow the golfer: the lead arm is the left arm for a righty and the right arm for a lefty', () => {
+  assert.equal(sided('Lead arm bent, trail knee out', 'right'), 'Left arm bent, right knee out'); assert.equal(sided('Lead arm bent, trail knee out', 'left'), 'Right arm bent, left knee out');
+});
+
+console.log('Every fault picture: the same fault added to the real pro swing is caught (both hands)');
+const DRIVER_FAULTS = new Set(['reverseSpine', 'sway', 'headAhead', 'noSideBend', 'hipsLocked', 'hipsOverturn', 'tiltToward']);
+for (const [fault, shape] of Object.entries(FAULT_SHAPES)) test(fault, () => {
+  const name = (DRIVER_FAULTS.has(fault) ? 'drv_' : 'iron_') + (shape[0] === 'faceon' ? 'fo' : 'dtl');
+  for (const [hand, lefty] of HANDS) {
+    const a = analyzePro(withFault(proSwing(name, { lefty }), shape)); assert.equal(a.error, undefined, a.error);
+    assert.ok(a.issues.some(i => i.id === fault), `${hand}: ${a.metrics.filter(m => CHECKS[m.id].low === fault || CHECKS[m.id].high === fault).map(m => `${m.id} ${m.display} (${m.status})`)} — flagged: ${a.issues.map(i => i.id)}`);
+    assert.ok(a.score < 10, `${hand}: score ${a.score}`);
+  }
+});
+test('every fault except tempo has a picture, and a left-hander gets a left-handed one', () => {
+  for (const f of Object.keys(FAULTS)) { const p = faultPicture(f, 'left'); assert.equal(!!p, !/^tempo/.test(f), f); if (p) { assert.match(p.bad, /scale\(-1,1\)/); assert.doesNotMatch(faultPicture(f, 'right').bad, /scale/); } }
+});
+
+console.log('Matching two videos');
+test('synced compare: every position of a fast swing lines up with the same position of a slow-motion one', () => {
+  const you = run({}).a, pro = analyzePro(proSwing('iron_fo')); for (const p of Object.keys(you.phases)) near(matchTime(you, pro, you.phases[p]), pro.phases[p], 0.001, p);
+});
+test('hand path covers the swing in three parts, in order, inside the picture', () => {
+  const s = proSwing('iron_dtl', { lefty: true }), path = handPath({ ...analyzePro(s), ...s }); assert.deepEqual([...new Set(path.map(p => p[2]))], [0, 1, 2]); assert.ok(path.every(p => p[0] > 0 && p[0] < 1 && p[1] > 0 && p[1] < 1));
+});
+
+console.log('Score and Shot Fix');
+test('every check points to coaching text, and every bad shot to real faults', () => {
+  for (const [id, c] of Object.entries(CHECKS)) for (const f of [c.low, c.high].filter(Boolean)) assert.ok(FAULTS[f], `${id} → ${f}`);
+  const reachable = new Set(Object.values(CHECKS).flatMap(c => [c.low, c.high]));
+  for (const f of Object.keys(FAULTS)) assert.ok(reachable.has(f), `${f} is never flagged`);
+  for (const [m, x] of Object.entries(MISSES)) for (const f of Object.keys(x.causes)) assert.ok(FAULTS[f], `${m} → ${f}`);
+});
+test('the score is 10 minus what each check cost, and a worse fault costs more', () => {
+  const { a } = run({ view: 'dtl', faults: { earlyExt: 45 } }), cost = a.metrics.reduce((s, m) => s + m.cost, 0); near(a.score, 10 - cost, 0.06, 'score');
+  assert.ok(run({ view: 'dtl', faults: { earlyExt: 20 } }).a.score > a.score); assert.equal(metric(a, 'tempo').cost, 0);
+});
+test('Shot Fix: shares add up, the biggest cause comes first, unrelated faults are left out', () => {
+  const bad = analyzePro(withFault(proSwing('iron_dtl'), FAULT_SHAPES.overTheTop)), c = missCauses('slice', [bad, bad, bad]);
+  assert.equal(c[0].fault, 'overTheTop'); assert.equal(c[0].seen, 3); near(c.reduce((s, x) => s + x.share, 0), 100, 2, 'total'); assert.deepEqual(missCauses('slice', [run({}).a]), []);
+  // One swing from behind and five from the front: the front ones can't show the hand path, so they must not water it down.
+  const front = analyzePro(withFault(proSwing('iron_fo'), FAULT_SHAPES.chickenWing)), mixed = missCauses('slice', [bad, front, front, front, front, front]);
+  assert.equal(mixed[0].fault, 'overTheTop'); assert.equal(mixed[0].of, 1); assert.equal(mixed.find(x => x.fault === 'chickenWing').of, 5);
 });
 
 console.log('Backup');

@@ -19,6 +19,23 @@ Newest entry first. Old entries are never edited; corrections are added as new e
 ### What I ran before publishing, and the results
 - Automatic checks: 132 passed and 16 passed, 0 failed.
 
+### What I saw on the live site after publishing
+- 35 of the 36 live files are identical to what I published. The other one is `.gitignore`, a housekeeping file the site never shows.
+- In the throwaway browser the installed copy updated itself to the new layout just by being opened. The saved swing was still there with the same score (6.6), and a stand-in for another app's stored data was untouched.
+- Scrolling with a finger, "Video" and "Back to report" worked on the live site, both with a connection and with none. No errors.
+- I also read up on whether Safari's own toolbar could cover the new menu. The page already uses the sizing that is recommended to avoid that. This is from reading, not from a test.
+- These results were added right after publishing and went out in a second, log-only update.
+
+### Not tested
+- A real iPhone, as before.
+
+### How you can check it
+1. On your phone, open SwingLab with a signal. It may reload itself once. If it still looks the same, close it fully and open it again after about ten minutes.
+2. The menu should be fully visible along the bottom: above Safari's own bar, or above the home bar if SwingLab is on your Home Screen.
+3. Then try the steps in the entry below.
+
+**Status:** published.
+
 ## 2026-12-27 (late night): More room on the phone
 
 **What you asked for.** The menu (Library, Analyze, Compare, Practice, Progress) feels awkward and squeezed at the top, and there isn't enough space, partly because the Analyze video stays on screen and takes up about half of it. You also said the left-handed swing now looks fixed.

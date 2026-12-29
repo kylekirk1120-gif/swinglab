@@ -31,6 +31,22 @@ Newest entry first. Old entries are never edited; corrections are added as new e
 - The touch tests from the last update: 16 of 16 still pass.
 - PC compared with the published version: only the names, the card height and the width of the swing lists changed. Videos, buttons and the report are where they were.
 
+### What I saw on the live site after publishing
+- 35 of the 36 live files are identical to what I published. The other one is `.gitignore`, a housekeeping file the site never shows.
+- In a throwaway browser, a copy with the old version updated itself and kept its saved swing. Naming that swing worked and stayed after reopening, both with a connection and with none. No errors.
+- These results were added right after publishing and went out in a second, log-only update.
+
+### Not tested
+- A real iPhone, including how its keyboard behaves with the naming panel.
+- Your own two swings. They are only on your phone, so I recreated the problem with made-up ones.
+
+### How you can check it
+1. On your phone, open SwingLab with a signal. It may reload itself once. If nothing changed, close it fully and open it again after about ten minutes.
+2. In the Library, tap the name under one of the two swings, type a new one and tap Save.
+3. To see which swing is which first, open one, watch it, then tap the pencil next to its name above the video.
+
+**Status:** published.
+
 ## 2026-12-27 (late night): Published the phone layout
 
 **What you asked for.** "Yes, when making the updates go ahead and publish them."

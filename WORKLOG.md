@@ -2,6 +2,32 @@
 
 Newest entry first. Old entries are never edited; corrections are added as new entries.
 
+## 2026-12-28 (later): Number swings that would share a name
+
+**What you asked for.** "Yes, number them": add a number automatically when two swings would get the same name.
+
+**How I read it.** No two swings should ever show the same name, however they got it. That includes swings already in your Library.
+
+### Steps, in order
+1. **Found every place a swing gets its name**: importing, recording, splitting one long video, renaming, and restoring a backup.
+2. **Added one rule they all use** (`index.html`): the first swing keeps the name, and later ones get "#2", "#3" and so on. For example "Swing · Dec 27, 5:10 PM" is followed by "Swing #2 · Dec 27, 5:10 PM", and a second "7 iron" becomes "7 iron #2".
+3. **Swings already saved** are numbered when the app opens (`index.html`). Only names that clash change; the oldest keeps its name.
+4. **Raised the app's version number** (`sw.js`) so phones pick up the change.
+
+### Decisions I made without asking
+- In names the app makes up, the number goes near the front, because the narrow lists in Compare on a phone cut off the end.
+- For the same reason, swings the app splits from one video are now called "Range #1 · Dec 27, 5:10 PM". Ones you already have keep their old names, with the number at the end.
+- When you import several clips at once, the one filmed first is handled first, so "#2" is the later swing. If the clips carry exactly the same time, the app can't know which came first and uses the order they arrive in.
+- If you type a name that another swing already has, it gets a number too.
+
+### What went wrong, and how I fixed it
+- Two checks of the video splitting came back empty at first. My stand-in for finding the swings had not taken effect, so the real search ran on a stick figure and found nobody. I corrected the test, and both checks then passed. The app was not involved.
+
+### What I ran to check it, and the results
+- Automatic checks: 132 passed and 16 passed, 0 failed.
+- Numbering, in a throwaway browser at iPhone size: 15 of 15 passed. They cover saved swings, importing together and later, clips chosen in the wrong order, files with their own names, renaming, splitting, and restoring a backup.
+- The naming tests (14 of 14) and touch tests (16 of 16) from the last two updates still pass.
+
 ## 2026-12-28: Name a swing after importing it
 
 **What you asked for.** You uploaded two swings taken back to back, split them, and can't tell them apart. Is there a way to name swings after they are imported?

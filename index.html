@@ -631,11 +631,26 @@ function probeVideo(blob,at){
   });
 }
 function niceDate(ts){return new Date(ts).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
+/** No two swings share a name: a second "7 iron" becomes "7 iron #2". In the app's own dated names the number goes up front, where a narrow list still shows it. */
+function freeName(name,rec){
+  const taken=t=>state.recs.some(r=>r!==rec&&r.title===t),dated=name.match(/^(Swing|Range)(?: #\d+)?( · .+)$/);
+  const [start,end]=dated?[dated[1],dated[2]]:[name.replace(/ #\d+$/,''),''];
+  let free=name;for(let n=2;taken(free);n++)free=`${start} #${n}${end}`;
+  return free;
+}
+/** For swings that are already saved or come from a backup: the oldest keeps its name, later ones get a number. */
+function numberSameNames(){
+  const seen=new Set();
+  for(const r of [...state.recs].sort((a,b)=>a.created-b.created)){
+    if(seen.has(r.title)){r.title=freeName(r.title,r);save(r)}
+    seen.add(r.title);
+  }
+}
 /** Save one video as a swing. opts: club, view, isModel, clip, thumbAt, practice. */
 async function addSwing(f,opts={}){
   const p=await probeVideo(f,opts.thumbAt),created=f.lastModified||Date.now();
   const generic=!f.name||/^(img|vid|pxl|video|movie|trim|swing|capturedvideo)[\W_]?/i.test(f.name);
-  const rec={id:uid(),title:generic?'Swing · '+niceDate(created):f.name.replace(/\.[^.]+$/,''),
+  const rec={id:uid(),title:freeName(generic?'Swing · '+niceDate(created):f.name.replace(/\.[^.]+$/,'')),
     club:opts.club??(state.lastClub||''),view:opts.view||'',notes:'',created,blob:f,thumb:p.thumb,duration:opts.clip?opts.clip.end-opts.clip.start:p.duration,fps:0,flip:false,drawings:[],
     isModel:!!opts.isModel};
   if(opts.clip){rec.clip={...opts.clip};rec.clip0={...opts.clip}}
@@ -643,7 +658,7 @@ async function addSwing(f,opts={}){
   await DB.put(rec);state.recs.push(rec);return rec;
 }
 async function importFiles(files,opts={}){
-  files=[...files].filter(f=>/^video\//.test(f.type)||/\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(f.name));
+  files=[...files].filter(f=>/^video\//.test(f.type)||/\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(f.name)).sort((a,b)=>a.lastModified-b.lastModified);
   if(!files.length){toast('No video files found.');return}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   toast(`Importing ${files.length} video${files.length>1?'s':''}…`,60000);
@@ -1613,10 +1628,13 @@ function closeNaming(){$('#nameSheet').classList.remove('on');$('#nameBox').blur
 $('#nameCancel').onclick=closeNaming;
 $('#nameSheet form').onsubmit=e=>{
   e.preventDefault();closeNaming();
-  const name=$('#nameBox').value.trim();if(!name)return;
-  naming.title=name;save(naming);refreshPicks();renderLibrary();
-  if(state.active&&state.active.rec===naming)$('#dTitle').value=name;
+  const name=$('#nameBox').value.trim();if(name)rename(naming,name);
 };
+function rename(rec,name){
+  rec.title=freeName(name,rec);save(rec);refreshPicks();renderLibrary();
+  if(state.active&&state.active.rec===rec)$('#dTitle').value=rec.title;
+}
+$('#dTitle').addEventListener('change',e=>{const r=state.active&&state.active.rec;if(r)rename(r,e.target.value.trim())});
 $('#favFilter').onclick=e=>{const on=state.onlyFavorites=!state.onlyFavorites,b=e.currentTarget;b.classList.toggle('on',on);b.textContent=on?'★':'☆';b.setAttribute('aria-pressed',on);renderLibrary()};
 $('#search').addEventListener('input',renderLibrary);
 $('#clubFilter').addEventListener('change',renderLibrary);
@@ -1693,7 +1711,7 @@ $('#fileRestore').addEventListener('change',async e=>{const f=e.target.files[0];
     for(const r of b.swings){if(state.recs.some(y=>y.id===r.id)){skipped++;continue}
       if(!r.blob&&!(r.sessionId&&sessions.has(r.sessionId))){skipped++;continue}
       delete r.pending;await DB.put(r);state.recs.push(r);added++}
-    renderLibrary();refreshPicks();
+    numberSameNames();renderLibrary();refreshPicks();
     state.migrated=false;migrate(); // the backup may come from an earlier version
     toast(added?`Restored ${added} swing${added===1?'':'s'}${skipped?` (${skipped} already here)`:''}.`:`Nothing new — all ${skipped} swing${skipped===1?' is':'s are'} already here.`,5000);
   }catch(err){toast('Restore failed: '+err.message,7000);console.error(err)}
@@ -1722,7 +1740,7 @@ async function importSession(blob,opts={}){
   for(const [k,sw] of res.swings.entries()){
     $('#queueText').textContent=`Range session: cutting swing ${k+1} of ${res.swings.length}…`;
     const p=await probeVideo(blob,sw.impact);
-    const rec={id:uid(),title:`Range ${niceDate(created)} · #${k+1}`,club,view:'',notes:'',created:created+k,sessionId:sid,
+    const rec={id:uid(),title:freeName(`Range #${k+1} · ${niceDate(created)}`),club,view:'',notes:'',created:created+k,sessionId:sid,
       clip:{start:sw.start,end:sw.end},clip0:{start:sw.start,end:sw.end},thumb:p.thumb,duration:sw.end-sw.start,fps:0,flip:false,drawings:[],pending:true};
     await DB.put(rec);state.recs.push(rec);recs.push(rec);
   }
@@ -1973,7 +1991,7 @@ document.addEventListener('keydown',e=>{
   try{await DB.open();state.recs=await DB.all();for(const x of await DB.all('sessions'))sessions.set(x.id,x)}
   catch(e){toast('Storage unavailable in this browser: swings will not be saved. ('+e.message+')',8000);
     DB.put=async()=>{};DB.del=async()=>{}}
-  state.dbReady=true;renderLibrary();refreshPicks();migrate();
+  state.dbReady=true;numberSameNames();renderLibrary();refreshPicks();migrate();
 })();
 window.app={importFiles,importSession,state,panes,queue,renderProgress,DB};
 if('serviceWorker' in navigator&&location.protocol!=='file:'&&!/nosw/.test(location.search)){

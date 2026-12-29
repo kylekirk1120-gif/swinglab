@@ -36,6 +36,25 @@ Newest entry first. Old entries are never edited; corrections are added as new e
 - Earlier tests: naming 14 of 14, numbering 15 of 15, touch 16 of 16, phone 10 of 10. Automatic checks: 133 and 16 passed, 0 failed.
 - PC compared with the published version: only the Library cards and the settings text changed.
 
+### What I saw on the live site after publishing
+- 35 of the 36 live files are identical to what I published. The other one is `.gitignore`, a housekeeping file the site never shows.
+- I used a throwaway browser that had the old version and two saved swings. The app updated itself and kept both, with their videos whole. A new name, club and angle on an old swing were still there after reopening, with no error message. A new clip asked first, then ran the real breakdown. All of it worked again with no connection.
+- That breakdown ended in "Couldn't follow your hands", as expected: my test golfer is a stick figure.
+- These results were added right after publishing and went out in a second, log-only update.
+
+### Not tested
+- A real iPhone. The message you described matches this fault, and people report it on current iPhones, but I couldn't see the exact message on your phone. So this is the most likely cause, not a proven one. Either way, changing a name, club or angle no longer touches the video.
+- A real person's swing through the new panel. The body tracking itself didn't change.
+
+### How you can check it
+1. On your phone, open SwingLab with a signal. It may reload itself once. If importing a swing doesn't ask for the club and camera angle, close the app fully and open it again after about ten minutes.
+2. Import a swing, pick the club and camera angle, then tap "Start the breakdown".
+3. Change its name, close the app fully and open it again. The name, club and angle should still be there.
+4. Changes that failed to save before this update can't be brought back, so set those once more. In my test the failed saves did not harm the videos.
+5. If a "couldn't save" message shows again, take a screenshot. The exact words tell me what refused it.
+
+**Status:** published.
+
 ## 2026-12-28 (later): Number swings that would share a name
 
 **What you asked for.** "Yes, number them": add a number automatically when two swings would get the same name.

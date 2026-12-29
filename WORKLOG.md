@@ -45,6 +45,12 @@ Newest entry first. Old entries are never edited; corrections are added as new e
 - **Tour pro:** 93° to 106°, right- and left-handed. The same swings with half the turn read 48° to 57° and are marked as short.
 - **Automatic checks:** 136 and 20 passed, 0 failed.
 
+### What I saw on the live site after publishing
+- The new version was live after about a minute, and all the app's files there match mine.
+- Before publishing, I saved a misread swing on the live site in a throwaway browser (25° and 18°, both marked as faults). After the update it was "not graded", with the reason. Swings, names and videos were all kept.
+- With no connection, the app opened and broke down a new swing normally (87° shoulders, 49° hips).
+- Everything I made from your video for testing (pictures, copies, measurements) is erased.
+
 ### Not tested
 - Your slow-motion video. I haven't seen it. A slowed-down copy of the first one gave the same answer.
 - A film of someone whose turn really is short. I only simulated that.

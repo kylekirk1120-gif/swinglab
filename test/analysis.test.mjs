@@ -292,6 +292,10 @@ test('no fault makes the app mistake which hand the golfer plays, whichever side
 test('picking the wrong camera angle by hand does not change which hand the golfer plays', () => {
   for (const name of PRO) for (const [hand, lefty] of HANDS) for (const view of ['faceon', 'dtl']) { const s = proSwing(name, { lefty }); assert.equal(analyzeFrames(s.frames, s.W, s.H, view).handed, lefty ? 'left' : 'right', `${name} ${hand} as ${view}`); }
 });
+test('a camera angle that clearly does not match the video is pointed out; the right one, or none picked, is not', () => {
+  for (const name of PRO) for (const [hand, lefty] of HANDS) { const s = proSwing(name, { lefty }), right = name.endsWith('dtl') ? 'dtl' : 'faceon', wrong = right === 'dtl' ? 'faceon' : 'dtl';
+    assert.deepEqual([wrong, right, 'auto'].map(view => analyzeFrames(s.frames, s.W, s.H, view).otherView), [right, '', ''], `${name} ${hand}`); }
+});
 test('compare: the same swing filmed left-handed or at an ordinary frame rate shows no differences, but a real fault does', () => {
   const full = s => ({ ...s, ...analyzePro(s) }), texts = (a, b) => compareSwings(full(a), full(b)).top.map(d => d.text);
   for (const name of PRO) for (const [hand, lefty] of HANDS) for (const [every, from] of [[1, 0], [3, 0], [3, 1], [3, 2]]) assert.deepEqual(texts(proSwing(name, { lefty, every, from }), proSwing(name)), [], `${name} ${hand} 1/${every}`);

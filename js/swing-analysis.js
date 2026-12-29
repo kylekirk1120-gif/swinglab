@@ -246,10 +246,11 @@ export function analyzeFrames(frames, W, H, view = 'auto', opts = {}) {
   const handed = opts.hand || (opts.mirrored ? otherHand(ph.seenAs) : ph.seenAs);
   const warnings = [], atImpact = S.vis[ph.idx.impact];
   if (Math.min(atImpact[LM.lWr], atImpact[LM.rWr], atImpact[LM.lHip], atImpact[LM.rHip]) < 0.5) warnings.push('Body tracking was unsure around impact (often motion blur). Filming in slow motion gives better results.');
+  const otherView = v.confident && useView !== v.view ? v.view : ''; // the golfer picked one angle, the video clearly shows the other
   if (!v.confident && view === 'auto') warnings.push('Camera angle was hard to tell — check the view below is right.');
   if (ph.idx.impact - ph.idx.top < 4) warnings.push('Few frames were captured in the downswing; impact timing is approximate. Slow-motion video helps.');
   if (ph.cutStart) warnings.push('The clip starts after the club is already moving, so tempo can’t be measured. Leave a second before the swing.');
-  return { engine: ENGINE_VERSION, view: useView, autoView: v.view, viewRatio: v.ratio, handed, seenAs: ph.seenAs, trailDir: D.trailDir, handChoice: opts.hand || '', mirrored: !!opts.mirrored, club: opts.club || '', phases: ph.times, idx: ph.idx,
+  return { engine: ENGINE_VERSION, view: useView, autoView: v.view, otherView, viewRatio: v.ratio, handed, seenAs: ph.seenAs, trailDir: D.trailDir, handChoice: opts.hand || '', mirrored: !!opts.mirrored, club: opts.club || '', phases: ph.times, idx: ph.idx,
     metrics: metrics.map(m => inWords(m, handed)), issues: diagnose(metrics).map(i => inWords(i, handed)), score: postureScore(metrics), rhythm: rhythmOf(ph), warnings };
 }
 

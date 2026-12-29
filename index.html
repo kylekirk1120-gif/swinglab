@@ -249,7 +249,20 @@ details.tips ul{margin:6px 0;padding-left:18px;color:var(--muted);font-size:13px
 .sheet .box button small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 #nameSheet{align-items:flex-start;padding-top:14vh} /* high up, clear of a phone's keyboard */
 #nameSheet button{flex:1;text-align:center}
-#nameBox{font-size:16px;padding:10px} /* an iPhone zooms in on anything smaller */
+#askSheet{align-items:flex-start;overflow:auto} /* scrolls when a sideways phone is too low for it */
+#askSheet .box{margin:auto}
+#askSheet .row{flex-wrap:nowrap;align-items:stretch}
+#askTitle{flex:1;align-self:center}
+#askPicture{width:62px;height:62px;object-fit:cover;border-radius:8px}
+#askSheet .row label{flex:1;position:relative}
+#askAngle{text-align:center}
+#askSheet [type=radio]{position:absolute;opacity:0}
+#askSheet [type=radio]+span{display:block;height:100%;padding:9px 4px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);font-size:14px;cursor:pointer}
+#askSheet [type=radio]:checked+span{background:var(--accent);border-color:var(--accent);color:#06140d}
+#askSheet [type=radio]:focus-visible+span{outline:2px solid var(--text)}
+#askSheet small{display:block;font-size:11px;opacity:.75}
+#askSheet [data-ask=same],#askSheet .primary{flex:1;text-align:center}
+#nameBox,#askName,#askClub{font-size:16px;padding:10px} /* an iPhone zooms in on anything smaller */
 .banner{margin:0 16px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;display:flex;flex-direction:column;gap:6px}
 .banner[hidden]{display:none}
 
@@ -430,8 +443,8 @@ a.btn{display:inline-block;color:var(--text);background:var(--panel2);border:1px
       <div class="tabbody" id="infoTab" hidden>
       <label class="f">Name<input id="dTitle"></label>
       <label class="f">Club<select id="dClub"></select></label>
-      <label class="f">Camera view<select id="dView">
-        <option value="">—</option><option>Down the line</option><option>Face on</option><option>Other</option>
+      <label class="f">Camera angle<select id="dView">
+        <option value="">Not sure</option><option>Down the line</option><option>Face on</option>
       </select></label>
       <div class="sec">Show on the video</div>
       <div class="row" id="showRow"><button data-show="showPose">Body lines</button><button data-show="showPath">Hand path</button><button data-show="showStart">Start lines</button></div>
@@ -461,7 +474,7 @@ a.btn{display:inline-block;color:var(--text);background:var(--panel2);border:1px
 
 <div class="sheet" id="impSheet"><div class="box">
   <b>Import</b>
-  <button data-imp="mine">My swing(s)<small>One swing per video. Breaks down automatically.</small></button>
+  <button data-imp="mine">My swing(s)<small>One swing per video. You pick the club and camera angle, then it breaks down.</small></button>
   <button data-imp="model">★ A pro / model swing<small>A swing to compare yours against. If they swing the other way, the pro is turned around, never you.</small></button>
   <button data-imp="session">Range session<small>One long video with many swings — SwingLab finds and cuts each one.</small></button>
   <button data-imp="close" style="text-align:center">Cancel</button>
@@ -476,6 +489,19 @@ a.btn{display:inline-block;color:var(--text);background:var(--panel2);border:1px
   <button data-more="close" style="text-align:center">Close</button>
 </div></div>
 <input type="file" id="fileRestore" hidden>
+
+<div class="sheet" id="askSheet"><div class="box">
+  <div class="row"><b id="askTitle"></b><button data-ask="" title="Not now">✕</button></div>
+  <div class="row"><img id="askPicture" alt=""><label class="f">Name<input id="askName" autocomplete="off" enterkeyhint="done"></label></div>
+  <label class="f">Club<select id="askClub"></select></label>
+  <label class="f">Camera angle</label>
+  <div class="row" id="askAngle">
+    <label><input type="radio" name="angle" value="Down the line"><span>Down the line<small>Phone points at the target</small></span></label>
+    <label><input type="radio" name="angle" value="Face on"><span>Face on<small>Phone faces your chest</small></span></label>
+    <label><input type="radio" name="angle" value=""><span>Not sure<small>SwingLab works it out</small></span></label>
+  </div>
+  <div class="row"><button data-ask="same">Same for the rest</button><button class="primary" data-ask="go"></button></div>
+</div></div>
 
 <div class="sheet" id="nameSheet"><form class="box">
   <label class="f">Name this swing<input id="nameBox" autocomplete="off" enterkeyhint="done"></label>
@@ -542,6 +568,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const CLUBS=['Driver','3 Wood','5 Wood','Hybrid','3 Iron','4 Iron','5 Iron','6 Iron','7 Iron','8 Iron','9 Iron','PW','GW','SW','LW','Putter'];
+const ANGLES={'Down the line':'dtl','Face on':'faceon'}; // what a swing's view says, and the breakdown's word for it
 const COLORS=['#ffd400','#ff4d4f','#4cc38a','#3fa7ff','#ffffff'];
 const FPS_LIST=[24,25,30,50,60,120,240];
 const ICON={
@@ -561,28 +588,36 @@ const TOOLS=[
 const state={tool:'line',color:COLORS[0],mode:'single',linked:true,active:null,recs:[],showPose:false,showPath:false,showStart:false,hand:localStorage.getItem('hand')||'left',guide:localStorage.getItem('stops')!=='off',speed:localStorage.getItem('speed')==='1'?1:0.25};
 
 /* ---------- storage ---------- */
-// Swings live in 'swings'. A range session's long video lives once in 'sessions'; each swing found in it
+// A swing is written to 'swings' once, with its video. Whatever changes later (name, club, report) goes to 'details', without the video:
+// an iPhone can refuse to store the same video a second time, and then the change was lost.
+// A range session's long video lives once in 'sessions'; each swing found in it
 // points at it with {sessionId, clip:{start,end}} instead of holding its own copy.
 const DB={
   db:null,
-  open(){return new Promise((res,rej)=>{const r=indexedDB.open('swinglab',3);
-    r.onupgradeneeded=()=>{const d=r.result;
-      if(!d.objectStoreNames.contains('swings'))d.createObjectStore('swings',{keyPath:'id'});
-      if(!d.objectStoreNames.contains('sessions'))d.createObjectStore('sessions',{keyPath:'id'});
-      if(!d.objectStoreNames.contains('strips'))d.createObjectStore('strips',{keyPath:'id'})};
+  open(){return new Promise((res,rej)=>{const r=indexedDB.open('swinglab',4);
+    r.onupgradeneeded=()=>{const d=r.result;for(const name of ['swings','details','sessions','strips'])if(!d.objectStoreNames.contains(name))d.createObjectStore(name,{keyPath:'id'})};
+    r.onblocked=()=>toast('SwingLab is open in another tab. Close that one to finish the update.',60000);
     r.onsuccess=()=>{this.db=r.result;res()};r.onerror=()=>rej(r.error)})},
   store(mode,name='swings'){return this.db.transaction(name,mode).objectStore(name)},
   req(q){return new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
   all(name='swings'){return this.req(this.store('readonly',name).getAll())},
   get(id,name){return this.req(this.store('readonly',name).get(id))},
-  put(r,name='swings'){return this.req(this.store('readwrite',name).put(r))},
+  /** Finished only when it is really stored: a video can still be refused after the request itself went through. */
+  put(r,name='swings'){return new Promise((res,rej)=>{const s=this.store('readwrite',name),t=s.transaction;t.oncomplete=()=>res();t.onabort=()=>rej(t.error);s.put(r)})},
+  /** First save of something with a video. From then on the stored copy is used: a phone clears away the file that was picked. */
+  async keep(r,name='swings'){await this.put(r,name);r.blob=(await this.get(r.id,name).catch(()=>r)).blob},
   del(id,name='swings'){return this.req(this.store('readwrite',name).delete(id))}
 };
+/** Every swing: its video as first saved, with the latest details on top. */
+async function loadSwings(){
+  const details=new Map((await DB.all('details')).map(d=>[d.id,d]));
+  return (await DB.all()).map(r=>details.has(r.id)?{...details.get(r.id),blob:r.blob}:r);
+}
 const sessions=new Map();
 const saveTimers=new Map();
 function save(rec){
   clearTimeout(saveTimers.get(rec.id));
-  saveTimers.set(rec.id,setTimeout(()=>{saveTimers.delete(rec.id);DB.put(rec).catch(e=>toast('Save failed: '+e.message))},300));
+  saveTimers.set(rec.id,setTimeout(()=>{saveTimers.delete(rec.id);const {blob,...details}=rec;DB.put(details,'details').catch(e=>toast('Save failed: '+e.message))},300));
 }
 function blobOf(rec){return rec.blob||(sessions.get(rec.sessionId)||{}).blob}
 const urls=new Map();
@@ -590,7 +625,7 @@ function urlFor(rec){const k=rec.sessionId?'s:'+rec.sessionId:rec.id;
   if(!urls.has(k))urls.set(k,URL.createObjectURL(blobOf(rec)));return urls.get(k)}
 function clipOf(rec,dur){return rec.clip?[rec.clip.start,Math.min(rec.clip.end,isFinite(dur)?dur:rec.clip.end)]:[0,isFinite(dur)?dur:0]}
 async function deleteSwing(rec){
-  await DB.del(rec.id);DB.del(rec.id,'strips').catch(()=>{});state.recs=state.recs.filter(r=>r!==rec);
+  await DB.del(rec.id);for(const name of ['details','strips'])DB.del(rec.id,name).catch(()=>{});state.recs=state.recs.filter(r=>r!==rec);
   if(rec.sessionId&&!state.recs.some(r=>r.sessionId===rec.sessionId)){
     await DB.del(rec.sessionId,'sessions');sessions.delete(rec.sessionId);
     const k='s:'+rec.sessionId;if(urls.has(k)){URL.revokeObjectURL(urls.get(k));urls.delete(k)}
@@ -655,7 +690,9 @@ async function addSwing(f,opts={}){
     isModel:!!opts.isModel};
   if(opts.clip){rec.clip={...opts.clip};rec.clip0={...opts.clip}}
   if(opts.practice)rec.practice=opts.practice;
-  await DB.put(rec);state.recs.push(rec);return rec;
+  try{await DB.keep(rec)}
+  catch(e){rec.unsaved=true;toast(`"${rec.title}" couldn't be saved (${e.message||e.name}). You can use it until you close SwingLab, then it's gone.`,12000)}
+  state.recs.push(rec);return rec;
 }
 async function importFiles(files,opts={}){
   files=[...files].filter(f=>/^video\//.test(f.type)||/\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(f.name)).sort((a,b)=>a.lastModified-b.lastModified);
@@ -670,12 +707,9 @@ async function importFiles(files,opts={}){
   }
   renderLibrary();refreshPicks();
   if(bad.length)toast(`Saved, but this browser couldn't decode: ${bad.join(', ')}. iPhone tip: Settings → Camera → Formats → Most Compatible.`,9000);
-  else toast(added.length>1?`Imported ${added.length} swings. Tap a name to change it.`:'Imported 1 swing.',5000);
-  if(added.length===1&&!bad.length){
-    openSwing(added[0],'analyze');
-    // Straight from camera to report: start the breakdown automatically (it can be cancelled).
-    if(window.SwingAI&&state.autoBreakdown!==false)setTimeout(()=>runBreakdown(panes[0]),400);
-  }else if(state.autoBreakdown!==false)queue.add(added.filter(r=>r.duration));
+  else if(!added.some(r=>r.unsaved))$('#toast').classList.remove('show'); // the next panel would be under it
+  const single=added.length===1&&!bad.length;if(single)openSwing(added[0],'analyze');
+  if(state.autoBreakdown!==false)single?startBreakdown(panes[0]):breakDownAll(added.filter(r=>r.duration));
   return added;
 }
 
@@ -1213,7 +1247,7 @@ $('#posbar').addEventListener('click',e=>{const b=e.target.closest('button');if(
   else if(b.id==='linkBtn'){setLink(!state.linked);if(state.linked){speedAll(state.active,+state.active.speedSel.value);toast('Both videos now play and move together.')}}});
 
 /* details panel */
-$('#dClub').innerHTML='<option value="">—</option>'+CLUBS.map(c=>`<option>${c}</option>`).join('');
+$('#dClub').innerHTML=$('#askClub').innerHTML='<option value="">—</option>'+CLUBS.map(c=>`<option>${c}</option>`).join('');
 function updateDetails(){
   renderReport();
   const r=state.active&&state.active.rec;
@@ -1221,14 +1255,19 @@ function updateDetails(){
   $('#dModel').checked=!!(r&&r.isModel);$('#dMirrored').checked=!!(r&&r.flip);
   for(const id of ['trimStart','trimEnd','trimReset'])$('#'+id).disabled=!r;
   $('#trimInfo').textContent=!r?'':r.clip?`Using ${(r.clip.end-r.clip.start).toFixed(2)} s of the video (${r.clip.start.toFixed(2)}–${r.clip.end.toFixed(2)} s).`:'Using the whole video. Move to a frame and tap Start here / End here to keep just the swing.';
-  $('#dTitle').value=r?r.title:'';$('#dClub').value=r?r.club:'';$('#dView').value=r?r.view||'':'';$('#dNotes').value=r?r.notes:'';
+  $('#dTitle').value=r?r.title:'';$('#dClub').value=r?r.club:'';$('#dView').value=!r?'':r.analysis?viewName(r.analysis.view):ANGLES[r.view]?r.view:'';$('#dNotes').value=r?r.notes:'';
 }
 function bindDetail(id,key){$('#'+id).addEventListener('input',e=>{const r=state.active&&state.active.rec;if(!r)return;
   r[key]=e.target.value;save(r);if(key==='title'||key==='club')refreshPicks();renderLibrary()})}
-bindDetail('dTitle','title');bindDetail('dClub','club');bindDetail('dView','view');bindDetail('dNotes','notes');
-$('#dClub').addEventListener('change',()=>{const r=state.active&&state.active.rec;if(!r)return;state.lastClub=r.club;localStorage.setItem('lastClub',r.club);
+bindDetail('dTitle','title');bindDetail('dClub','club');bindDetail('dNotes','notes');
+function rememberClub(club){state.lastClub=club;localStorage.setItem('lastClub',club)}
+$('#dClub').addEventListener('change',()=>{const r=state.active&&state.active.rec;if(!r)return;rememberClub(r.club);
   // Setup targets depend on the club, so re-grade (no re-tracking needed).
   if(r.analysis&&window.SwingAI){r.analysis=SwingAI.regrade(r.analysis,r.analysis.view,r.club);save(r);renderReport()}});
+/** Grades the report for the camera angle the golfer picked (no re-tracking needed). */
+function gradeForAngle(r){r.analysis=SwingAI.regrade(r.analysis,ANGLES[r.view]||'auto',r.club);autoPickModel(r);save(r)}
+function setAngle(r,name){r.view=name;r.analysis&&window.SwingAI?gradeForAngle(r):save(r);updateDetails();renderLibrary()}
+$('#dView').onchange=e=>{const r=state.active&&state.active.rec;if(r)setAngle(r,e.target.value)};
 /* Drawings are saved the way they looked on screen, so they turn when the video does. */
 function turnDrawings(r){for(const s of r.drawings)s.pts=s.pts.map(([x,y])=>[1-x,y])}
 /* The camera saved the video the wrong way round: show it turned, and word the report for the golfer's real hand. */
@@ -1478,6 +1517,7 @@ function renderReport(){
   el.innerHTML=`
     ${cmpFirst?`<div class="h2" style="margin-top:0">Compare with a pro</div>${modelSection(r)}`:''}
     ${scoreBlock(a)}
+    ${a.otherView?`<div class="rwarn">You picked ${viewName(a.view).toLowerCase()}, but this looks filmed ${viewName(a.otherView).toLowerCase()}. With the wrong angle the score means nothing. <button data-view="${a.otherView}">Change it to ${viewName(a.otherView).toLowerCase()}</button></div>`:''}
     ${otherHand?`<div class="rwarn">This looks like a ${a.handed}-handed swing, and you're set as ${state.hand}-handed. If it's wrong: <button data-hand="${state.hand}">It's ${state.hand}-handed</button><br>Some selfie apps save the video mirrored. If that happened here: <button data-act="mirrored">Turn it the right way round</button></div>`:''}
     ${notes.length?`<div class="rwarn">${notes.map(esc).join('<br>')}</div>`:''}
     ${main?issueCard(main,a,true):`<div class="fix good"><div class="lbl">Nice swing</div><h4>Nothing major to fix</h4>
@@ -1489,7 +1529,7 @@ function renderReport(){
     ${cmpFirst?'':`<div class="h2">Compare with a pro</div>${modelSection(r)}`}
     <div class="h2">Share</div><div class="row"><button data-act="sharePicture">Report picture</button><button data-act="shareVideo">Slow-motion video</button></div>
     <details class="more"><summary>Camera angle and re-checking</summary>
-      <p class="hint">${a.handed==='left'?'Left':'Right'}-handed swing, ${r.flip?'turned the right way round (the camera had mirrored it)':'measured and shown exactly as filmed'}. Filmed ${viewName(a.view).toLowerCase()}${a.view===a.autoView?' (worked out automatically)':''}. Wrong angle? Change it here:</p>
+      <p class="hint">${a.handed==='left'?'Left':'Right'}-handed swing, ${r.flip?'turned the right way round (the camera had mirrored it)':'measured and shown exactly as filmed'}. Filmed ${viewName(a.view).toLowerCase()}${r.view||a.view!==a.autoView?'':' (worked out automatically)'}. Wrong angle? Change it here:</p>
       <div class="chips">${['faceon','dtl'].map(v=>`<button data-view="${v}" class="${a.view===v?'on':''}">${viewName(v)}</button>`).join('')}</div>
       <p class="hint">Wrong hand? Change it here:</p>
       <div class="chips">${['left','right'].map(h=>`<button data-hand="${h}" class="${a.handed===h?'on':''}">${h==='left'?'Left':'Right'}-handed</button>`).join('')}</div>
@@ -1503,7 +1543,7 @@ $('#reportTab').addEventListener('click',e=>{
   const b=e.target.closest('[data-phase],[data-act],[data-view],[data-hand]');if(!b||b.tagName==='SELECT')return;
   const p=state.active,r=p&&p.rec;
   if(b.dataset.phase)jumpPhase(b.dataset.phase,b.dataset.metric);
-  else if(b.dataset.act==='breakdown')runBreakdown(p);
+  else if(b.dataset.act==='breakdown')startBreakdown(p);
   else if(b.dataset.act==='cancel'&&p&&p.busy)p.busy.ac.abort();
   else if(b.dataset.act==='importModel')$('#fileModel').click();
   else if(b.dataset.act==='builtInPro')addBuiltInPro();
@@ -1514,9 +1554,7 @@ $('#reportTab').addEventListener('click',e=>{
   else if(b.dataset.act==='ghost'){state.ghost=!state.ghost;setShown('showPose',state.ghost);renderReport();if(state.ghost)toVideo()}
   else if(b.dataset.act==='sideBySide')sideBySide(r);
   else if(b.dataset.hand&&r&&r.analysis&&window.SwingAI){r.analysis=SwingAI.regrade(r.analysis,r.analysis.viewChoice,r.club,!!r.flip,b.dataset.hand);save(r);renderReport();renderLibrary()}
-  else if(b.dataset.view&&r&&r.analysis&&window.SwingAI){
-    r.analysis=SwingAI.regrade(r.analysis,b.dataset.view,r.club);if(!r.isModel)autoPickModel(r);save(r);renderReport();renderLibrary();
-  }
+  else if(b.dataset.view&&r&&r.analysis&&window.SwingAI)setAngle(r,viewName(b.dataset.view));
 });
 $('#reportTab').addEventListener('change',e=>{
   if(e.target.dataset.act!=='pickModel')return;const r=state.active&&state.active.rec;if(!r)return;
@@ -1534,7 +1572,7 @@ function sideBySide(r){
 
 /* breakdown: one swing in a pane, or many in the background queue */
 async function analyzeRec(r,o={}){
-  const a=await SwingAI.analyzeSwing(blobOf(r),{fps:o.fps||r.fps||60,view:r.analysis?r.analysis.viewChoice:'auto',hand:r.analysis?r.analysis.handChoice:'',club:r.club,clip:r.clip,mirrored:!!r.flip,maxFrames:o.maxFrames,stills:o.stills,
+  const a=await SwingAI.analyzeSwing(blobOf(r),{fps:o.fps||r.fps||60,view:ANGLES[r.view]||(r.analysis?r.analysis.viewChoice:'auto'),hand:r.analysis?r.analysis.handChoice:'',club:r.club,clip:r.clip,mirrored:!!r.flip,maxFrames:o.maxFrames,stills:o.stills,
     signal:o.signal,onProgress:o.onProgress});
   if(a.stills){if(a.stills.length)DB.put({id:r.id,frames:a.stills},'strips').catch(()=>{});delete a.stills;for(const x of panes)if(x.rec===r)x.stripFor=null}
   r.analysis=a;delete r.analysisError;delete r.pending;
@@ -1542,6 +1580,14 @@ async function analyzeRec(r,o={}){
   if(!r.isModel&&!modelFor(r))autoPickModel(r);
   if(r.isModel)for(const x of state.recs)if(!x.isModel&&x.analysis&&!modelFor(x)){autoPickModel(x);if(x.modelId)save(x)}
   save(r);return a;
+}
+/** A swing's first breakdown starts with the golfer's own choices. */
+async function startBreakdown(p){if(!p.rec||p.rec.analysis||await askFirst([p.rec]))runBreakdown(p)}
+/** Several swings: ask about them, then break them down one by one in the background. */
+async function breakDownAll(recs){
+  if(!recs.length||!await askFirst(recs))return;
+  for(const r of recs){r.pending=true;save(r)}
+  queue.add(recs);
 }
 async function runBreakdown(p){
   if(!p||!p.rec){toast('Choose a swing first.');return}
@@ -1603,7 +1649,7 @@ function renderLibrary(){
     <div class="card" data-id="${r.id}">
       <div class="th${r.flip?' turned':''}" style="${r.thumb?`background-image:url(${r.thumb})`:''}">${r.analysis&&r.analysis.score!=null?`<span class="pt ${scoreLevel(r.analysis.score)}" title="Swing score out of 10">${r.analysis.score.toFixed(1)}</span>`:''}<button class="fav ${r.favorite?'on':''}" data-act="favorite" aria-pressed="${!!r.favorite}" title="Favorite">${r.favorite?'★':'☆'}</button><span class="dur">${fmtDur(r.duration)}</span></div>
       <div class="meta"><button class="t" data-act="name" title="Change the name"><span>${esc(r.title)}</span></button>
-        <div class="sub">${r.isModel?'<span class="badge model">★ Model</span>':''}${r.sessionId&&!r.builtIn?'<span class="badge">Range</span>':''}${r.club?`<span class="badge">${esc(r.club)}</span>`:''}${r.view?`<span class="badge">${esc(r.view)}</span>`:''}${niceDate(r.created)}</div>
+        <div class="sub">${r.isModel?'<span class="badge model">★ Model</span>':''}${r.sessionId&&!r.builtIn?'<span class="badge">Range</span>':''}${r.club?`<span class="badge">${esc(r.club)}</span>`:''}${r.analysis||ANGLES[r.view]?`<span class="badge">${r.analysis?viewName(r.analysis.view):r.view}</span>`:''}${niceDate(r.created)}</div>
         ${r.analysis?(r.analysis.issues.length?`<div class="sub"><span class="badge bad">Fix first: ${esc(r.analysis.issues[0].title)}</span></div>`:'<div class="sub"><span class="badge ok">✓ Nothing major flagged</span></div>'):''}</div>
       <div class="acts"><button class="primary" data-act="analyze">${r.analysis?'Report':'Open'}</button><button data-act="compare">Compare</button><span style="flex:1"></span><button class="danger" data-act="delete" title="Delete">✕</button></div>
     </div>`).join('')
@@ -1622,6 +1668,37 @@ $('#grid').addEventListener('click',async e=>{
   if(act==='name'){nameSwing(rec);return}
   openSwing(rec,act);
 });
+/* before a first breakdown: check the name, pick the club and camera angle */
+const angleChoices=[...document.querySelectorAll('[name=angle]')];
+let answer; // set while the panel is open
+$('#askSheet').addEventListener('click',e=>{const b=e.target.closest('[data-ask]');if(b)answer(b.dataset.ask)});
+$('#askName').onfocus=e=>setTimeout(()=>e.target.select()); // typing replaces the old name
+$('#askName').onkeydown=e=>{if(e.key==='Enter')e.target.blur()}; // "Done" on a phone only puts the keyboard away
+/** Shows one swing and waits for a button: 'go', 'same' (for the rest too) or '' (not now). */
+function askAbout(r,k,count){
+  $('#askTitle').textContent=count>1?`Swing ${k} of ${count}`:'Before the breakdown';
+  $('#askPicture').hidden=!r.thumb;$('#askPicture').src=r.thumb||'';
+  $('#askName').value=r.title;$('#askClub').value=r.club;
+  for(const x of angleChoices)x.checked=x.value&&x.value===r.view; // nothing picked counts as "not sure"
+  $('[data-ask=same]').hidden=k===count;$('[data-ask=go]').textContent=k<count?'Next swing':'Start the breakdown';
+  $('#askSheet').classList.add('on');
+  return new Promise(done=>answer=done);
+}
+let asking=Promise.resolve();
+/** Asks about each swing in turn and keeps what was picked. True = go ahead with the breakdown. A second import waits for the first one's answers. */
+function askFirst(recs){return asking=asking.then(()=>askEach(recs))}
+async function askEach(recs){
+  for(const [i,r] of recs.entries()){
+    const said=await askAbout(r,i+1,recs.length);
+    $('#askSheet').classList.remove('on');
+    r.club=$('#askClub').value;r.view=(angleChoices.find(x=>x.checked)||{value:''}).value;if(!r.isModel)rememberClub(r.club);
+    rename(r,$('#askName').value.trim()||r.title);updateDetails();
+    if(!said)return false;
+    for(const x of recs.slice(i+1)){x.club=r.club;x.view=r.view;save(x)} // the next ones start from the same choices
+    if(said==='same')break;
+  }
+  return true;
+}
 let naming;
 function nameSwing(rec){naming=rec;$('#nameSheet').classList.add('on');const box=$('#nameBox');box.value=rec.title;box.focus();box.select()}
 function closeNaming(){$('#nameSheet').classList.remove('on');$('#nameBox').blur()}
@@ -1707,10 +1784,10 @@ $('#fileRestore').addEventListener('change',async e=>{const f=e.target.files[0];
   try{
     const {unpackBackup}=await import('./js/backup.js');const b=await unpackBackup(f);
     let added=0,skipped=0;
-    for(const x of b.sessions)if(!sessions.has(x.id)){await DB.put(x,'sessions');sessions.set(x.id,x)}
+    for(const x of b.sessions)if(!sessions.has(x.id)){await DB.keep(x,'sessions');sessions.set(x.id,x)}
     for(const r of b.swings){if(state.recs.some(y=>y.id===r.id)){skipped++;continue}
       if(!r.blob&&!(r.sessionId&&sessions.has(r.sessionId))){skipped++;continue}
-      delete r.pending;await DB.put(r);state.recs.push(r);added++}
+      delete r.pending;await DB.keep(r);state.recs.push(r);added++}
     numberSameNames();renderLibrary();refreshPicks();
     state.migrated=false;migrate(); // the backup may come from an earlier version
     toast(added?`Restored ${added} swing${added===1?'':'s'}${skipped?` (${skipped} already here)`:''}.`:`Nothing new — all ${skipped} swing${skipped===1?' is':'s are'} already here.`,5000);
@@ -1718,35 +1795,32 @@ $('#fileRestore').addEventListener('change',async e=>{const f=e.target.files[0];
 });
 
 /* range session: keep the long video once, find each swing in it, cut it into swing records, then break them all down */
-async function importSession(blob,opts={}){
+async function importSession(file,opts={}){
   if(!window.SwingAI){toast(loadingText());return}
   showView('lib');
-  const sid=uid(),created=blob.lastModified||Date.now();
-  const sess={id:sid,blob,created};
-  try{await DB.put(sess,'sessions')}catch(e){toast('Save failed: '+e.message);return}
-  sessions.set(sid,sess);
+  const sid=uid(),created=file.lastModified||Date.now();
+  const sess={id:sid,blob:file,created};
   const b=$('#queueBanner');b.hidden=false;
   let res,problem='';
   try{
-    res=await SwingAI.scanSession(blob,{onProgress:(f,l)=>{$('#queueText').textContent='Range session: '+l;$('#queueBar').style.width=Math.round(f*100)+'%'}});
+    await DB.keep(sess,'sessions');sessions.set(sid,sess);
+    res=await SwingAI.scanSession(sess.blob,{onProgress:(f,l)=>{$('#queueText').textContent='Range session: '+l;$('#queueBar').style.width=Math.round(f*100)+'%'}});
     if(!res.swings.length)problem='No full swings found in that video. Make sure your whole body stays in frame.';
   }catch(e){problem='Could not read the session: '+e.message}
   if(problem){
     b.hidden=true;await DB.del(sid,'sessions');sessions.delete(sid);
-    if(opts.recorded){await addSwing(blob);renderLibrary();refreshPicks()} // it exists nowhere else, so never throw it away
+    if(opts.recorded){const whole=await addSwing(file);renderLibrary();refreshPicks();if(whole.unsaved)return} // it exists nowhere else, so never throw it away
     toast(problem+(opts.recorded?' The whole recording is in your Library.':''),7000);return;
   }
   const club=opts.club||state.lastClub||'',recs=[];
   for(const [k,sw] of res.swings.entries()){
     $('#queueText').textContent=`Range session: cutting swing ${k+1} of ${res.swings.length}…`;
-    const p=await probeVideo(blob,sw.impact);
+    const p=await probeVideo(sess.blob,sw.impact);
     const rec={id:uid(),title:freeName(`Range #${k+1} · ${niceDate(created)}`),club,view:'',notes:'',created:created+k,sessionId:sid,
-      clip:{start:sw.start,end:sw.end},clip0:{start:sw.start,end:sw.end},thumb:p.thumb,duration:sw.end-sw.start,fps:0,flip:false,drawings:[],pending:true};
+      clip:{start:sw.start,end:sw.end},clip0:{start:sw.start,end:sw.end},thumb:p.thumb,duration:sw.end-sw.start,fps:0,flip:false,drawings:[]};
     await DB.put(rec);state.recs.push(rec);recs.push(rec);
   }
-  renderLibrary();refreshPicks();
-  toast(`Found ${recs.length} swing${recs.length>1?'s':''}. Tap a name to change it. Breaking them down one by one…`,6000);
-  queue.add(recs);
+  b.hidden=true;renderLibrary();refreshPicks();breakDownAll(recs);
 }
 const lib=$('#lib');
 lib.addEventListener('dragover',e=>{e.preventDefault();lib.classList.add('dragover')});
@@ -1988,9 +2062,9 @@ document.addEventListener('keydown',e=>{
 (async()=>{
   setActive(panes[0]);
   state.lastClub=localStorage.getItem('lastClub')||'';
-  try{await DB.open();state.recs=await DB.all();for(const x of await DB.all('sessions'))sessions.set(x.id,x)}
+  try{await DB.open();state.recs=await loadSwings();for(const x of await DB.all('sessions'))sessions.set(x.id,x)}
   catch(e){toast('Storage unavailable in this browser: swings will not be saved. ('+e.message+')',8000);
-    DB.put=async()=>{};DB.del=async()=>{}}
+    DB.put=DB.keep=DB.del=async()=>{}}
   state.dbReady=true;numberSameNames();renderLibrary();refreshPicks();migrate();
 })();
 window.app={importFiles,importSession,state,panes,queue,renderProgress,DB};
@@ -1999,7 +2073,7 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'&&!/nosw/.test(locat
   // From the Library only, or from anywhere if the old scripts didn't fit the new page.
   const had=!!navigator.serviceWorker.controller;let done=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||done)return;done=true;
-    const go=()=>{if(panes.some(p=>p.busy)||queue.cur||cam.stream||state.drawing||(!$('#lib').classList.contains('on')&&!window.SwingAIError))setTimeout(go,3000);else location.reload()};go()});
+    const go=()=>{if(panes.some(p=>p.busy)||queue.cur||cam.stream||state.drawing||$('.sheet.on')||(!$('#lib').classList.contains('on')&&!window.SwingAIError))setTimeout(go,3000);else location.reload()};go()});
   navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 setGuide(state.guide);
@@ -2023,10 +2097,12 @@ async function migrate(){
       console.warn('re-score failed',e);r.oldAnalysis=a;delete r.analysis;r.analysisError='This breakdown came from an earlier version of SwingLab. Run it again.';save(r);
     }
   }
+  // Picking a camera angle under Notes & settings used to change only the label, not the report.
+  for(const r of state.recs)if(r.analysis&&ANGLES[r.view]&&r.analysis.view!==ANGLES[r.view])gradeForAngle(r);
   for(const r of state.recs)if(r.analysis&&!r.isModel&&!modelFor(r)){autoPickModel(r);if(r.modelId)save(r)}
   matchHands();panes.forEach(p=>p.rec&&p.applyFlip());renderReport();renderLibrary();
   const left=state.recs.filter(r=>r.pending&&!r.analysis&&!r.analysisError);
-  if(left.length){toast(`Picking up ${left.length} range swing${left.length>1?'s':''} that weren't broken down yet…`,5000);queue.add(left)}
+  if(left.length){toast(`Picking up ${left.length} swing${left.length>1?'s':''} that weren't broken down yet…`,5000);queue.add(left)}
   for(const r of moved){try{r.analysis.thumbs=await SwingAI.rebuildThumbs(blobOf(r),r.analysis);r.analysis.clean=true;save(r);if(state.active&&state.active.rec===r)renderReport()}catch(e){console.warn(e)}}
 }
 window.addEventListener('swingai-ready',()=>{migrate();if($('#practice').classList.contains('on'))renderPractice()});

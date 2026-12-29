@@ -2,6 +2,40 @@
 
 Newest entry first. Old entries are never edited; corrections are added as new entries.
 
+## 2026-12-28 (evening): Fix lost changes, and ask for club and camera angle first
+
+**What you asked for.** You found where to change the name, but a pop-up said it couldn't save, "or like a blob or something". The club and camera angle you chose didn't show either. You want those to be the first choices, before the video breaks down.
+
+**How I read it.** Fix the failed save, for swings you already have too. Then ask for name, club and camera angle before a swing's first breakdown, and make sure the breakdown uses them.
+
+### Steps, in order
+1. **Found the save problem.** Every small change saved the whole video again along with it. When a phone refuses that second save, the name, club, angle and report are all lost. The app's message for that is "Save failed: Error preparing Blob/File data" ("blob" is a programmer's word for a file such as a video).
+2. **Each video is now saved once and never rewritten** (`index.html`). Names, clubs, angles and reports are saved separately, in a small record of their own. This also covers swings you already have, and none of their videos had to be moved.
+3. **A save only counts once it is really finished** (`index.html`). Before, a save could fail late without any message.
+4. **Found the camera angle problem.** "Camera view" under Notes & settings was only a label. The breakdown never looked at it.
+5. **A new panel asks first** (`index.html`): name, club and camera angle, then "Start the breakdown". With several swings it goes one by one, each starting from the previous one's club and angle, or tap "Same for the rest". The X keeps the swing without a breakdown.
+6. **The angle you pick is now used**, wherever you pick it (`index.html`). Library cards show the club and angle.
+7. **A warning when the angle you pick clearly doesn't match the video** (`js/swing-analysis.js`, `index.html`), with one tap to fix it. I added it because a tour pro's perfect 10 drops to between 0 and 5 when graded for the wrong angle.
+8. **Raised the app's version number** (`sw.js`) so phones pick up the change.
+
+### Decisions I made without asking
+- If you skip the angle, or tap "Not sure", the app works it out itself, as before.
+- For swings where you had already set a camera view that the report ignored, the report now follows it.
+- I removed the "Other" camera view, because the breakdown can only grade the two angles.
+- Hands-free practice doesn't ask, because you are standing over the ball.
+- Pro swings you import ask too. The built-in pro swings don't.
+- For one long video, the app finds the swings first and then asks, so you can name each one.
+
+### What went wrong, and how I fixed it
+- My own review found five problems before publishing. The panel could be too tall for a sideways phone. A long video could interrupt a panel you were filling in. A long recording on a full phone would have claimed to be saved. Tapping the name didn't select it. The hint "Phone behind you" was unclear. All are fixed.
+- Three test runs failed because of the tests, not the app: a stand-in that refused a save too early, a measurement off by a third of a pixel, and two versions of the app sharing one storage.
+
+### What I ran to check it, and the results
+- The problem first, on the version you had: with the picked file cleared away, name, club and angle were lost after reopening. The new version keeps all three.
+- Asking first and saving: 24 of 24 passed. Old swings, split videos, closing half-way, backups and a full phone: 16 of 16. Both ran with every second save of a video refused, which is stricter than a real phone.
+- Earlier tests: naming 14 of 14, numbering 15 of 15, touch 16 of 16, phone 10 of 10. Automatic checks: 133 and 16 passed, 0 failed.
+- PC compared with the published version: only the Library cards and the settings text changed.
+
 ## 2026-12-28 (later): Number swings that would share a name
 
 **What you asked for.** "Yes, number them": add a number automatically when two swings would get the same name.

@@ -36,6 +36,7 @@ Newest entry first. Old entries are never edited; corrections are added as new e
   - Ten looks a second: stopped early, because it had missed 5 of the first 14.
   - Ten looks a second plus the closer look: 13. The other change in step 7 brought it to 14, and that's what I kept.
 - I also tried three extra rules against nonsense readings. Two didn't help a single video. The third threw out any swing where coming down takes much longer than going back. It helped one video, but it would have refused good iPhone clips where the slow motion starts at the top of the swing. I left all three out, and added a test with that kind of clip.
+- I had tried the desktop icon before taking out that third rule, so your computer could have kept the older file. I raised the version number once more (to 19) and checked that an older copy then fetches the final files.
 
 ### What I ran to check it, and the results
 - **The real program, in Edge and Chrome,** with clips made to match iPhone videos. Each good clip was converted and got a breakdown. The three single clips also played, the right way up.
@@ -61,6 +62,11 @@ Newest entry first. Old entries are never edited; corrections are added as new e
 - **The desktop icon.** It opened SwingLab in about 2 seconds. Opening it again just opens another window.
 - **Slow motion that starts partway through the swing,** as iPhones often save it. I made such clips from the slow-motion videos' body points. The new version read as many or more of them right than the old one, wherever the slow part started.
 - **Automatic tests.** All 163 passed. I also broke the converter and the new reading steps on purpose, one at a time, 7 ways in all. A test caught each one.
+
+### What I saw on the live site after publishing
+- Every published file matched mine.
+- A browser that still had the old version updated itself, kept its saved swing, read a new one, and opened without a connection.
+- An iPhone clip added in Edge on this computer got the new message, and nothing was saved.
 
 ### Not tested
 - This version on a real iPhone.

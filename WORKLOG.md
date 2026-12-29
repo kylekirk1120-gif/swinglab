@@ -28,6 +28,28 @@ Newest entry first. Old entries are never edited; corrections are added as new e
 - Numbering, in a throwaway browser at iPhone size: 15 of 15 passed. They cover saved swings, importing together and later, clips chosen in the wrong order, files with their own names, renaming, splitting, and restoring a backup.
 - The naming tests (14 of 14) and touch tests (16 of 16) from the last two updates still pass.
 
+### What I saw on the live site after publishing
+- 35 of the 36 live files are identical to what I published. The other one is `.gitignore`, a housekeeping file the site never shows.
+- I used a throwaway browser that had the old version and two saved swings with the same name. The app updated itself, kept both swings, and renamed the second one "Swing #2". A third became "#3", and a fourth, added with no connection, became "#4". No errors.
+- The no-connection check stopped the first time, because my script expected a score for a swing that had no breakdown. I fixed the script and the check then passed. The app was not involved.
+- These results were added right after publishing and went out in a second, log-only update.
+
+### Correction
+- Above I wrote that "#2" is the later swing when you import several clips at once. That is only true if the phone passes along when each clip was filmed. With iOS 16, Safari was reported to pass the moment you picked the file instead. A 2023 comment on that report says it is believed fixed in iOS 17. The report (WebKit bug 232561) is about photos and doesn't mention videos.
+- Either way the numbers are different. For separate clips, look once to see which swing is which.
+- Swings the app splits from one video are always numbered in the order they happen. I confirmed that in the code.
+
+### Not tested
+- A real iPhone, including what date it passes along for a video.
+- Your own swings. They are only on your phone.
+
+### How you can check it
+1. On your phone, open SwingLab with a signal. It may reload itself once. If nothing changed, close it fully and open it again after about ten minutes.
+2. In the Library, find two swings that had the same name. One of them now has "#2".
+3. Give a swing a name that another one already has and tap Save. It gets a number.
+
+**Status:** published.
+
 ## 2026-12-28: Name a swing after importing it
 
 **What you asked for.** You uploaded two swings taken back to back, split them, and can't tell them apart. Is there a way to name swings after they are imported?

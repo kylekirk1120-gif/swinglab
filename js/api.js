@@ -5,5 +5,5 @@ export { CHECKS } from './checks.js';
 export { FAULTS, MISSES, missCauses, sided } from './faults.js';
 export { faultPicture, setupPicture } from './figures.js';
 export { frequentFaults, practiceStreak, monthReport, focusFault, faultResults } from './history.js';
-export { createSwingWatcher } from './live-swing.js';
+export { createSwingWatcher, createFramingGuide } from './live-swing.js';
 export { sidesOf } from './geometry.js';

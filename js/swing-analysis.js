@@ -373,28 +373,36 @@ export function clipSpeedWarning(a) {
 // ---------------------------------------------------------------------------------------------
 // Camera helper: is the golfer framed well enough for a good breakdown? (one live frame)
 // ---------------------------------------------------------------------------------------------
-/** lm: normalized landmarks of a single frame (or null). Returns {ok, view, tips:[{ok,text}]}. */
+/** lm: normalized landmarks of a single frame (or null). Returns {ok, view, tips:[{ok, text, big, say}]}, the most important first.
+ *  big and say are for a golfer over at the ball: words to read from there, and words to say out loud. */
 export function checkFraming(lm, W, H) {
-  if (!lm) return { ok: false, view: null, tips: [{ ok: false, text: 'Step into the frame — nobody found yet' }] };
+  if (!lm) return { ok: false, view: null, tips: [{ ok: false, text: 'Step into the frame — nobody found yet', big: 'Can’t see you', say: 'I can’t see you. Step in front of the phone.' }] };
   const y = k => lm[k][1], x = k => lm[k][0], vis = k => lm[k][2] ?? 1;
   const tips = [];
   const headTop = y(0) - 0.6 * Math.abs(y(0) - (y(11) + y(12)) / 2);
   const feet = Math.max(y(27), y(28), y(31) ?? 0, y(32) ?? 0);
   const feetSeen = Math.min(vis(27), vis(28)) > 0.5 && feet < 0.97;
-  tips.push({ ok: feetSeen, text: feetSeen ? 'Feet in frame' : 'Feet are cut off — tilt down or step back' });
   // Room above the head for the hands at the top of the swing (about one head-to-hip length).
   const torso = Math.abs((y(23) + y(24)) / 2 - (y(11) + y(12)) / 2);
   const roomUp = headTop > Math.max(0.04, 0.55 * torso);
-  tips.push({ ok: roomUp, text: roomUp ? 'Room above your head for the top of the swing' : 'Leave more room above your head — step back or tilt up' });
-  const h = feet - headTop;
-  const sizeOk = h > 0.4 && h < 0.85;
-  tips.push({ ok: sizeOk, text: h <= 0.4 ? 'You look small — move the phone closer' : h >= 0.85 ? 'Too close — move the phone back a step' : 'Good size in the frame' });
-  const cx = (x(23) + x(24)) / 2;
-  const centred = cx > 0.25 && cx < 0.75;
-  tips.push({ ok: centred, text: centred ? 'Centred' : 'Move so you\'re nearer the middle of the frame' });
-  const L = Math.hypot(((x(11) + x(12)) / 2 - cx) * W, torso * H) || 1;
+  const tooClose = !feetSeen && !roomUp && 'You’re too close. Move away from the phone.';
+  tips.push({ ok: feetSeen, text: feetSeen ? 'Feet in frame' : 'Feet are cut off — tilt down or step back', big: 'Move away', say: tooClose || 'I can’t see your feet. Move away from the phone, or tilt it down.' });
+  tips.push({ ok: roomUp, text: roomUp ? 'Room above your head for the top of the swing' : 'Leave more room above your head — step back or tilt up', big: 'Move away', say: tooClose || 'I need more room above your head. Move away from the phone, or tilt it up.' });
+  const cx = (x(23) + x(24)) / 2, chest = (x(11) + x(12)) / 2;
+  const L = Math.hypot((chest - cx) * W, torso * H) || 1;
   const ratio = Math.abs(x(11) - x(12)) * W / L;
   const view = ratio > 0.45 ? 'faceon' : 'dtl';
+  const centred = cx > 0.25 && cx < 0.75;
+  // Which way to move, in the golfer's own words. Facing the phone, their left is on the right of the picture. Side-on, the nose points
+  // forward: about 0.36 torso lengths over the ball. Half turned away (0.13 or less, measured) it doesn't tell, so then don't guess.
+  const toRight = cx < 0.5, nose = (x(0) - chest) * W / L;
+  const way = view === 'faceon' ? (toRight === x(11) > x(12) ? 'left' : 'right') : Math.abs(nose) < 0.2 ? 'over' : toRight === nose > 0 ? 'forward' : 'back';
+  tips.push({ ok: centred, text: centred ? 'Centred' : 'Move so you\'re nearer the middle of the frame', big: 'Move ' + way,
+    say: { left: 'Move to your left.', right: 'Move to your right.', forward: 'Move forward.', back: 'Move back.', over: 'You’re off to one side. Stand right in front of the phone.' }[way] });
+  // Measured: someone walking into the picture is noticed from 20% of its height up, and the score of a swing is the same at that size. 25% leaves some room.
+  const h = feet - headTop, small = h <= 0.25, sizeOk = !small && h < 0.85;
+  tips.push({ ok: sizeOk, text: small ? 'You look small — move the phone closer' : sizeOk ? 'Good size in the frame' : 'Too close — move the phone back a step',
+    big: small ? 'Move closer' : 'Move away', say: small ? 'Move closer to the phone.' : 'Move away from the phone.' });
   return { ok: tips.every(t => t.ok), view, tips };
 }
 

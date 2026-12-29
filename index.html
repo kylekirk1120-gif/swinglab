@@ -287,11 +287,17 @@ details.tips ul{margin:6px 0;padding-left:18px;color:var(--muted);font-size:13px
 #cam video,#cam canvas{position:absolute;max-width:100%;max-height:100%}
 #cam .ctop{position:absolute;top:max(10px,env(safe-area-inset-top));left:10px;right:10px;display:flex;gap:8px;align-items:flex-start;z-index:4}
 #cam .checks{background:rgba(0,0,0,.6);border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.6;max-width:72%}
+#camClose{flex:none;width:52px;height:52px;padding:0;border-radius:50%;background:rgba(0,0,0,.65);font-size:22px}
+#cam button:active{filter:brightness(1.6)}
+#cam button:disabled{opacity:.4}
 #cam .checks .ok{color:#8fe0b6}#cam .checks .no{color:#ffb4b6}
 #cam .cbar{display:flex;gap:10px;align-items:center;justify-content:center;padding:12px 12px max(14px,env(safe-area-inset-bottom));background:#0b0f0d;flex-wrap:wrap}
 #cam .recb{width:68px;height:68px;border-radius:50%;border:4px solid #fff;background:var(--danger);padding:0}
 #cam .recb.going{border-radius:14px;width:56px;height:56px;margin:6px}
-#cam .seg button{padding:6px 10px;font-size:13px}
+#cam .cbar button:not(.recb),#cam select{min-height:48px;font-size:15px}
+#cam .seg{flex:0 1 440px;display:flex;gap:4px}
+#cam .seg button{flex:1;padding:6px 4px;font-size:14px}
+#cam.going #camMode,#cam.going #camSwitch,#cam.going label,#cam.going #camNative{visibility:hidden} /* they do nothing while it records */
 #cam .rtime{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:var(--danger);color:#fff;border-radius:8px;padding:2px 10px;font-weight:700;display:none;z-index:2}
 #cam .count{position:absolute;inset:0;display:none;place-items:center;font-size:120px;font-weight:800;color:#fff;text-shadow:0 4px 30px #000;z-index:3}
 
@@ -299,18 +305,31 @@ details.tips ul{margin:6px 0;padding-left:18px;color:var(--muted);font-size:13px
 #cam .free{display:none}
 #cam.free .free{display:block}
 #cam.free .manual{display:none}
-#cam .cbar.free{display:none}
-#cam.free .cbar.free{display:flex}
-#freeSay{position:absolute;left:12px;right:12px;bottom:14px;z-index:4;text-align:center;font-size:clamp(24px,6vw,44px);font-weight:700;line-height:1.15;color:#fff;text-shadow:0 2px 14px #000,0 0 4px #000}
+/* Hands-free: a coloured edge and big words, made to be read from the ball. Taps go through all of it. */
+#cam{--cue:transparent}
+#cam:is([data-cue=fix],[data-cue=gone],[data-cue=missed],[data-cue=unsaved],[data-cue=unread],[data-cue=broken]){--cue:#ffb020}
+#cam:is([data-cue=framed],[data-cue=setup],[data-cue=caught]){--cue:var(--accent)}
+#cam[data-cue=recording]{--cue:#ff3b40}
+#cam.free .cstage::after{content:'';position:absolute;inset:0;z-index:3;border:10px solid var(--cue);pointer-events:none}
+#freeSay{position:absolute;left:14px;right:14px;top:calc(max(10px,env(safe-area-inset-top)) + 58px);z-index:4;text-align:center;color:#fff;text-shadow:0 2px 14px #000,0 0 5px #000;pointer-events:none}
+#freeSay b{display:block;font-size:clamp(34px,min(14vw,15vh),120px);line-height:1.02;font-weight:800}
+#freeSay span{display:block;max-width:640px;margin:8px auto 0;font-size:clamp(16px,min(4.4vw,5vh),28px);line-height:1.3;font-weight:600}
+#cam[data-cue=result] #freeSay{top:max(16px,env(safe-area-inset-top));left:70px;right:70px}
+#cam[data-cue=recording] #freeSay b::before{content:'';display:inline-block;width:.6em;height:.6em;margin-right:.2em;border-radius:50%;background:#ff3b40;animation:rec 1s infinite alternate}
+@keyframes rec{to{opacity:.2}}
+#cam #freeClub{flex:1 1 90px;min-width:0}
+#freeVoice,#cam.free #camSwitch{width:52px;padding:0;font-size:20px!important}
+#cam #freeEnd{flex:1 1 110px}
 #freeGuide{position:absolute;inset:0;z-index:1;opacity:.4;pointer-events:none;padding:8% 0}
 #freeGuide svg{width:100%;height:100%}
 #freeResult{position:absolute;inset:0;z-index:3;background:#000}
 #cam #freeResult video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;max-width:none;max-height:none}
-#freeResult .panel{position:absolute;left:0;right:0;bottom:0;padding:90px 16px 84px;background:linear-gradient(transparent,rgba(0,0,0,.88) 35%);text-align:center}
-#freeResult .n{font-size:clamp(84px,24vw,180px);font-weight:800;line-height:1;color:var(--c);text-shadow:0 4px 24px #000}
-#freeResult h3{margin:4px 0;font-size:clamp(24px,6vw,44px);line-height:1.15}
-#freeResult p{margin:0 auto;max-width:640px;font-size:clamp(15px,3.6vw,22px);color:#dfe8e3}
-#freeBoxes{display:flex;gap:6px;align-items:center;font-weight:700}
+#freeResult .panel{position:absolute;left:0;right:0;bottom:0;padding:90px 16px 64px;background:linear-gradient(transparent,rgba(0,0,0,.88) 35%);text-align:center}
+#freeResult .n{font-size:clamp(60px,min(24vw,24vh),180px);font-weight:800;line-height:1;color:var(--c);text-shadow:0 4px 24px #000}
+#freeResult h3{margin:4px 0;font-size:clamp(22px,min(6vw,7vh),44px);line-height:1.15}
+#freeResult p{margin:0 auto;max-width:640px;font-size:clamp(15px,min(3.6vw,4.4vh),22px);color:#dfe8e3}
+#cam.free #freeBoxes{position:absolute;left:0;right:0;bottom:20px;z-index:4;display:flex;gap:6px;justify-content:center;font-size:18px;font-weight:700;text-shadow:0 0 5px #000;pointer-events:none}
+#freeBoxes i{background:rgba(0,0,0,.5)}
 #freeBoxes i,.boxes i{font-style:normal;width:30px;height:30px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;font-size:13px;color:var(--muted)}
 #freeBoxes i.good,#freeBoxes i.warn,#freeBoxes i.bad{background:var(--c);border-color:var(--c)}
 
@@ -518,20 +537,22 @@ a.btn{display:inline-block;color:var(--text);background:var(--panel2);border:1px
 
 <div id="cam">
   <div class="cstage"><video playsinline muted autoplay></video><canvas></canvas>
-    <div class="ctop"><div class="checks" id="camChecks">Starting camera…</div><span style="flex:1"></span><button id="camClose">✕</button></div>
+    <div class="ctop"><div class="checks manual" id="camChecks">Starting camera…</div><span style="flex:1"></span><button id="camClose" aria-label="Close the camera">✕</button></div>
     <div class="rtime" id="camTime">0:00</div><div class="count" id="camCount"></div>
     <div class="free" id="freeGuide" hidden></div>
     <div class="free" id="freeResult" hidden><video muted playsinline></video><div class="panel"><div class="n"></div><h3></h3><p></p></div></div>
-    <div class="free" id="freeSay" role="status"></div>
+    <div class="free" id="freeSay" role="status"><b></b><span></span></div>
+    <div class="free" id="freeBoxes"></div>
   </div>
   <div class="cbar">
     <div class="seg" id="camMode"><button data-mode="free">Hands-free</button><button data-mode="single">One swing</button><button data-mode="range">Range session</button></div>
-    <button id="camSwitch" title="Front or back camera">⟲ Camera</button>
+    <select class="free" id="freeClub" title="Goals depend on the club" aria-label="Club"></select>
+    <button id="camSwitch" title="Front or back camera" aria-label="Front or back camera">⟲<span class="manual"> Camera</span></button>
+    <button class="free" id="freeVoice"></button><button class="free primary" id="freeEnd">Finish</button>
     <button class="recb manual" id="camRec" title="Start / stop recording"></button>
     <label class="hint manual"><input type="checkbox" id="camDelay" checked> 5 s countdown</label>
     <button class="manual" id="camNative" style="font-size:12px">Use phone camera (slow-mo)</button>
   </div>
-  <div class="cbar free"><div id="freeBoxes"></div><select id="freeClub" title="Goals depend on the club"></select><button id="freeVoice"></button><button class="primary" id="freeEnd">Finish</button></div>
 </div>
 
 <template id="paneTpl">
@@ -1625,7 +1646,7 @@ const queue={items:[],cur:null,total:0,done:0,failed:0,waiters:[],
     if(!b.hidden){$('#queueText').textContent=label;$('#queueBar').style.width=Math.round(frac*100)+'%'}},
   async pump(){
     if(this.cur||!this.items.length)return;
-    if(!window.SwingAI){setTimeout(()=>this.pump(),1000);return}
+    if(!window.SwingAI||camOpen()){setTimeout(()=>this.pump(),1000);return} // the live camera needs the body tracking for itself
     const r=this.cur=this.items.shift();const k=this.done+1;
     try{await analyzeRec(r,{onProgress:(f,l)=>this.banner(`Breaking down swing ${k} of ${this.total}: ${l}`,(this.done+f)/this.total)})}
     catch(e){r.analysisError=e.message||String(e);this.failed++}
@@ -1917,98 +1938,136 @@ $('#progBody').addEventListener('pointerout',e=>{const h=e.target.closest('rect[
 
 
 /* ---------- camera helper + recording ---------- */
-const cam={stream:null,rec:null,chunks:[],mode:localStorage.getItem('camMode')||'free',facing:'environment',detect:null,loop:null,timer:null,t0:0,count:null,discard:false,lock:null};
+const cam={stream:null,rec:null,mode:'free',facing:'environment',detect:null,lookedAt:0,loop:null,timer:null,t0:0,count:null,lock:null,visit:0,starting:false};
 const camV=$('#cam video'),camC=$('#cam canvas');
-async function openCamera(mode=cam.mode){
+async function openCamera(mode=localStorage.getItem('camMode')||'free'){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){$('#fileRec').click();return}
-  if(mode==='free')wakeSound();
-  $('#cam').classList.add('on');$('#camChecks').textContent='Starting camera…';$('#freeClub').value=state.lastClub||'';
-  if(!await startStream())return;
+  const visit=++cam.visit;$('#cam').classList.add('on');
+  keepAwake();if(mode==='free')wakeSound(); // phones only allow these two right at a tap, so before anything slow
+  cam.facing=mode==='free'&&localStorage.getItem('freeCamera')||'environment';$('#camChecks').textContent='Starting camera…';$('#freeClub').value=state.lastClub||'';
+  camMode(mode);if(!await startStream())return;
   $('#camChecks').textContent='Loading the framing check…';
-  if(window.SwingAI&&!cam.detect){try{cam.detect=await SwingAI.liveTracker()}catch(e){console.warn(e)}}
-  if(!cam.detect)$('#camChecks').innerHTML='<span class="no">Framing check unavailable — just get your whole body in frame with room above your head.</span>';
-  if(!cam.stream)return;
-  camMode(cam.detect?mode:'single');camTick();
+  while(!window.SwingAI&&!window.SwingAIError&&visit===cam.visit)await new Promise(r=>setTimeout(r,200));
+  if(!cam.detect)try{cam.detect=await SwingAI.liveTracker()}catch(e){console.warn(e)}
+  if(visit!==cam.visit)return; // closed in the meantime
+  if(!cam.detect){
+    $('#camChecks').innerHTML='<span class="no">Framing check unavailable — just get your whole body in frame with room above your head.</span>';
+    if(cam.mode==='free'){camMode('single');toast(NO_TRACKING,7000)}
+  }else if(cam.mode==='free')startRound();
+  camTick();
 }
+const NO_TRACKING='Hands-free needs the body tracking, and it didn’t load. You can still record one swing.';
 /** Turn on the front or back camera. The picture is never mirrored: a lefty films as a lefty. */
 async function startStream(){
+  const visit=cam.visit,ready=on=>{cam.starting=!on;$('#camSwitch').disabled=$('#camRec').disabled=!on};ready(false);
   if(cam.stream)cam.stream.getTracks().forEach(t=>t.stop());
-  try{cam.stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:cam.facing},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:60}}})}
-  catch(e){cam.stream=null;closeCamera();toast("Couldn't open the camera here — using your phone's camera app instead.",5000);$('#fileRec').click();return false}
-  if(!$('#cam').classList.contains('on')){cam.stream.getTracks().forEach(t=>t.stop());cam.stream=null;return false}
-  camV.srcObject=cam.stream;await camV.play().catch(()=>{});
-  await new Promise(r=>camV.videoWidth?r():camV.addEventListener('loadedmetadata',r,{once:true}));camLayout();return true;
+  let stream=null;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:cam.facing},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:60}}})}catch(e){console.warn('camera',e)}
+  if(visit!==cam.visit){if(stream)stream.getTracks().forEach(t=>t.stop());return false} // closed while the phone was asking
+  ready(true);
+  if(!stream){cam.stream=null;closeCamera();toast("Couldn't open the camera here — using your phone's camera app instead.",5000);$('#fileRec').click();return false}
+  const track=stream.getVideoTracks()[0];track.onended=reviveCamera;track.onmute=()=>setTimeout(reviveCamera,1500);
+  cam.stream=stream;camV.srcObject=stream;camV.play().catch(()=>{});return true;
 }
+/** The phone cuts the camera when its screen goes dark, a call comes in or another app opens. Start it again once SwingLab is back in front. */
+async function reviveCamera(){
+  if(document.hidden||!cam.stream||cam.starting)return;
+  keepAwake();const track=cam.stream.getVideoTracks()[0];if(track.readyState==='live'&&!track.muted){camV.play().catch(()=>{});return}
+  if(cam.rec){stopRecording();return} // keep what was recorded until then
+  if(await startStream()&&cam.mode==='free')handsFreeAgain();
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(reviveCamera,500)}); // some phones bring it back by themselves
 function camLayout(){
   const st=$('#cam .cstage').getBoundingClientRect(),vw=camV.videoWidth||16,vh=camV.videoHeight||9;
   const sc=Math.min(st.width/vw,st.height/vh),w=Math.floor(vw*sc),h=Math.floor(vh*sc);
   for(const el of [camV,camC]){el.style.width=w+'px';el.style.height=h+'px'}
   const d=window.devicePixelRatio||1;camC.width=w*d;camC.height=h*d;
 }
+for(const known of ['loadedmetadata','resize'])camV.addEventListener(known,camLayout); // the picture's shape
 window.addEventListener('resize',()=>{if(cam.stream)camLayout()});
 function camTick(){
-  clearTimeout(cam.loop);if(!cam.stream)return;
-  const x=camC.getContext('2d'),d=window.devicePixelRatio||1,w=camC.width/d,h=camC.height/d;
-  x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);
-  if(cam.detect&&!cam.rec&&!cam.count&&!free.reading){
-    let lm=null;try{lm=cam.detect(camV)}catch(e){}
-    if(cam.mode==='free')handsFreeTick(lm);
-    const f=SwingAI.checkFraming(lm,camV.videoWidth,camV.videoHeight);
-    if(lm)SwingAI.drawPose(x,lm,w,h,2.5);
-    // ideal zone guide: a box with room above the head and below the feet
-    x.strokeStyle=f.ok?'rgba(76,195,138,.9)':'rgba(255,255,255,.35)';x.setLineDash([8,6]);x.lineWidth=2;x.strokeRect(w*.2,h*.06,w*.6,h*.9);x.setLineDash([]);
-    $('#camChecks').hidden=!$('#freeResult').hidden; // the result has the screen to itself
-    $('#camChecks').innerHTML=(f.ok?'<b class="ok">✓ Ready — framing looks good</b><br>':'')+
-      f.tips.filter(t=>cam.mode==='free'?!t.ok:!f.ok||t.ok).map(t=>`<span class="${t.ok?'ok':'no'}">${t.ok?'✓':'✗'} ${esc(t.text)}</span>`).join('<br>')+
-      (f.view?`<br><span style="color:#ccc">Camera view: ${f.view==='faceon'?'face on':'down the line'}</span>`:'')+
-      (cam.mode==='range'?'<br><span style="color:#ccc">Range session: hit as many balls as you like, then tap stop. Keep the phone still.</span>':'');
-  }
-  cam.loop=setTimeout(camTick,cam.rec?500:cam.mode==='free'?40:120); // hands-free needs quick looks to follow the swing
+  clearTimeout(cam.loop);if(!cam.stream)return;const start=performance.now();
+  try{camLook()}catch(e){console.warn('camera',e)} // one bad look must not stop the next
+  // Rest about as long as the look took, so taps get their turn on a slow or hot phone too. Following a swing needs quick looks, and then nobody is at the buttons.
+  const following=cam.mode==='free'&&(free.state==='ready'||free.state==='swinging'),took=performance.now()-start;cam.loop=setTimeout(camTick,following?40:Math.min(500,Math.max(120,took)));
 }
+/** One look through the camera: is somebody there, and well in the picture? */
+function camLook(){
+  const x=camC.getContext('2d'),d=window.devicePixelRatio||1,w=camC.width/d,h=camC.height/d,handsFree=cam.mode==='free';
+  x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);
+  if(!cam.detect||cam.starting||cam.rec||cam.count||handsFree&&(free.reading===free.id||free.state==='over')){cam.lookedAt=performance.now();return}
+  const lm=cam.detect(camV);
+  if(lm===undefined){if(handsFree)handsFreeBusy(performance.now()-cam.lookedAt);else $('#camChecks').textContent='The framing check is busy with another breakdown…';return}
+  cam.lookedAt=performance.now();if(lm)SwingAI.drawPose(x,lm,w,h,2.5);
+  const f=SwingAI.checkFraming(lm,camV.videoWidth,camV.videoHeight);
+  if(handsFree){handsFreeTick(lm,f.tips.find(t=>!t.ok)||null);return}
+  // ideal zone guide: a box with room above the head and below the feet
+  x.strokeStyle=f.ok?'rgba(76,195,138,.9)':'rgba(255,255,255,.35)';x.setLineDash([8,6]);x.lineWidth=2;x.strokeRect(w*.2,h*.06,w*.6,h*.9);x.setLineDash([]);
+  $('#camChecks').innerHTML=(f.ok?'<b class="ok">✓ Ready — framing looks good</b><br>':'')+
+    f.tips.map(t=>`<span class="${t.ok?'ok':'no'}">${t.ok?'✓':'✗'} ${esc(t.text)}</span>`).join('<br>')+
+    (f.view?`<br><span style="color:#ccc">Camera view: ${f.view==='faceon'?'face on':'down the line'}</span>`:'')+
+    (cam.mode==='range'?'<br><span style="color:#ccc">Range session: hit as many balls as you like, then tap stop. Keep the phone still.</span>':'');
+}
+/** Switch to one way of recording, with only the buttons that belong to it. */
 function camMode(m){
   cam.mode=m;$('#camMode').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));$('#cam').classList.toggle('free',m==='free');
-  if(m==='free'){const c=free.drill.fault&&SwingAI.CHECKS[checkOf(free.drill.fault)];$('#freeGuide').innerHTML=SwingAI.setupPicture(c&&c.view||'faceon',state.hand);resetHandsFree(true);keepAwake()}else{dropClip();free.reading=false}
+  $('#camMode').hidden=m==='free'&&free.drill.kind!=='free'; // a drill is always hands-free
+  if(m!=='free')dropClip();else if(cam.detect&&cam.stream)startRound();else cue('loading');
+  camLayout();
 }
-$('#camMode').addEventListener('click',e=>{const b=e.target.closest('[data-mode]');if(!b||cam.rec||!cam.detect)return;free.drill={kind:'free'};localStorage.setItem('camMode',b.dataset.mode);if(b.dataset.mode==='free')wakeSound();camMode(b.dataset.mode)});
-function keepAwake(){if(navigator.wakeLock&&!cam.lock)navigator.wakeLock.request('screen').then(l=>cam.lock=l).catch(()=>{})}
-function beep(f=880,ms=140){try{const a=beep.ctx||(beep.ctx=new (window.AudioContext||window.webkitAudioContext)());const o=a.createOscillator(),g=a.createGain();
-  o.frequency.value=f;g.gain.value=0.15;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+ms/1000)}catch(e){}}
+$('#camMode').addEventListener('click',e=>{const b=e.target.closest('[data-mode]'),m=b&&b.dataset.mode;if(!b||m===cam.mode)return;
+  if(m==='free'){if(!cam.detect&&!cam.starting&&cam.loop){toast(NO_TRACKING,7000);return}free.drill={kind:'free'};wakeSound()}
+  localStorage.setItem('camMode',m);camMode(m)});
+$('#camSwitch').onclick=()=>{cam.facing=cam.facing==='user'?'environment':'user';if(cam.mode==='free'){localStorage.setItem('freeCamera',cam.facing);dropClip();if(cam.detect)stepBack()}startStream()};
+/** Keep the screen on while the camera is open. Phones only grant this around a tap, and take it back when the app leaves the screen. */
+function keepAwake(){if(navigator.wakeLock&&(!cam.lock||cam.lock.released))navigator.wakeLock.request('screen').then(l=>{if(camOpen()&&(!cam.lock||cam.lock.released))cam.lock=l;else l.release()}).catch(()=>{})}
+$('#cam').addEventListener('click',()=>{if(camOpen())keepAwake()});
+function beep(f=880,ms=140,after=0){try{const a=beep.ctx||(beep.ctx=new (window.AudioContext||window.webkitAudioContext)());const o=a.createOscillator(),g=a.createGain(),at=a.currentTime+after/1000;
+  if(a.state!=='running')a.resume();g.gain.value=camOpen()?0.6:0.15;o.type=camOpen()?'square':'sine'; // a buzzer carries to the ball, a soft tone from a phone doesn't
+  o.frequency.value=f;o.connect(g);g.connect(a.destination);o.start(at);o.stop(at+ms/1000)}catch(e){}}
 function pickMime(){for(const m of ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'])if(MediaRecorder.isTypeSupported(m))return m;return ''}
+/** Record the camera. done(video) runs once: after stop(), or when the phone ends the recording by itself. iPhones don't always report that a recording
+ *  has stopped (WebKit bug 232981), so stop() waits 3 seconds at most and then uses the pieces that have arrived. */
+function recordCamera(bits,done){
+  const mime=pickMime(),pieces=[],rec=new MediaRecorder(cam.stream,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:bits});let started=false,over=false;
+  const finish=()=>{if(!over){over=true;done(new Blob(pieces,{type:rec.mimeType||mime||'video/webm'}))}},halt=()=>{if(rec.state!=='inactive')try{rec.stop()}catch(e){console.warn('recorder',e)}};
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)pieces.push(e.data)};rec.onstop=finish;rec.onstart=()=>{started=true};setTimeout(()=>{started=true},700); // in case the start isn't reported either
+  rec.start(1000);
+  return {get alive(){return !over&&rec.state!=='inactive'},get running(){return started&&this.alive},stop(){halt();setTimeout(finish,3000)},drop(){over=true;halt()}};
+}
+const camGoing=()=>$('#cam').classList.toggle('going',!!(cam.rec||cam.count));
+function stopCountdown(){clearInterval(cam.count);cam.count=null;$('#camCount').style.display='none';camGoing()}
+function stopRecording(){clearInterval(cam.timer);$('#camTime').textContent='Saving…';cam.rec.stop()}
 $('#camRec').onclick=async()=>{
-  if(cam.rec){cam.rec.stop();return}
-  if(cam.count){clearInterval(cam.count);cam.count=null;$('#camCount').style.display='none';return}
-  if(!cam.stream)return;
+  if(cam.rec){stopRecording();return}
+  if(cam.count){stopCountdown();return}
   if($('#camDelay').checked){let n=5;const c=$('#camCount');c.style.display='grid';c.textContent=n;beep(660,80);
-    await new Promise(res=>{cam.count=setInterval(()=>{n--;if(n<=0){clearInterval(cam.count);cam.count=null;c.style.display='none';res()}else{c.textContent=n;beep(660,80)}},1000)});
+    await new Promise(res=>{cam.count=setInterval(()=>{if(--n>0){c.textContent=n;beep(660,80)}else{stopCountdown();res()}},1000);camGoing()});
     if(!cam.stream)return}
   beep(1046,220);
-  const mime=pickMime();cam.chunks=[];cam.discard=false;
-  cam.rec=new MediaRecorder(cam.stream,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:cam.mode==='range'?4e6:8e6});
-  cam.rec.ondataavailable=e=>{if(e.data&&e.data.size)cam.chunks.push(e.data)};
-  cam.rec.onstop=()=>{
-    const type=(cam.rec&&cam.rec.mimeType)||mime||'video/webm',mode=cam.mode,discard=cam.discard;cam.rec=null;
-    clearInterval(cam.timer);$('#camTime').style.display='none';$('#camRec').classList.remove('going');
-    const blob=new Blob(cam.chunks,{type});cam.chunks=[];closeCamera();
-    if(discard||!blob.size)return;
-    const file=new File([blob],`video_${Date.now()}.${type.includes('mp4')?'mp4':'webm'}`,{type,lastModified:Date.now()});
-    mode==='range'?importSession(file,{recorded:true}):importFiles([file]);
-  };
-  cam.rec.start(1000);cam.t0=Date.now();$('#camRec').classList.add('going');
-  keepAwake();
+  try{cam.rec=recordCamera(cam.mode==='range'?4e6:8e6,importRecording)}
+  catch(e){toast(`This phone won't record here (${e.message}). Film with its own camera app and import the video.`,8000);return}
+  cam.t0=Date.now();$('#camRec').classList.add('going');camGoing();
   const tEl=$('#camTime');tEl.style.display='block';tEl.textContent='0:00';
   cam.timer=setInterval(()=>{const s=Math.floor((Date.now()-cam.t0)/1000);tEl.textContent=fmtDur(s);
     // Keep a session to a size a phone can hold and scan: 10 minutes for a range session, 1 minute for one swing.
-    if(s>=(cam.mode==='range'?600:60)&&cam.rec){toast('Recording limit reached — saved.');cam.rec.stop()}},500);
+    if(s>=(cam.mode==='range'?600:60)){toast('Recording limit reached — saved.');stopRecording()}},500);
 };
+/** A finished recording goes to the library: one swing, or a session to split. */
+function importRecording(video){
+  const range=cam.mode==='range';closeCamera();
+  if(!video.size){toast("The phone didn't record anything. Try again, or film with its own camera app and import the video.",8000);return}
+  const file=new File([video],`video_${Date.now()}.${video.type.includes('mp4')?'mp4':'webm'}`,{type:video.type,lastModified:Date.now()});
+  range?importSession(file,{recorded:true}):importFiles([file]);
+}
+/** Close the camera. The screen goes away first and nothing here waits for the phone, so this works whatever state the camera is in. */
 function closeCamera(){
-  if(cam.count){clearInterval(cam.count);cam.count=null;$('#camCount').style.display='none'}
-  if(cam.rec){cam.discard=true;cam.rec.stop();return}
-  closeHandsFree();if(cam.lock){cam.lock.release().catch(()=>{});cam.lock=null}
-  clearTimeout(cam.loop);if(cam.stream)cam.stream.getTracks().forEach(t=>t.stop());cam.stream=null;camV.srcObject=null;
-  $('#cam').classList.remove('on');
+  $('#cam').classList.remove('on');cam.visit++;cam.starting=false;clearTimeout(cam.loop);cam.loop=null;clearInterval(cam.timer);stopCountdown();
+  if(cam.rec)cam.rec.drop();cam.rec=null;$('#camTime').style.display='none';$('#camRec').classList.remove('going');camGoing();
+  closeHandsFree();if(cam.stream)cam.stream.getTracks().forEach(t=>t.stop());cam.stream=null;camV.srcObject=null;
+  if(cam.lock)cam.lock.release().catch(()=>{});cam.lock=null;
 }
 $('#camClose').onclick=()=>{if(cam.mode==='free'){endHandsFree();return}if(cam.rec&&!confirm('Stop and throw away this recording?'))return;closeCamera()};
-$('#camNative').onclick=()=>{if(cam.rec)return;closeCamera();$('#fileRec').click()};
+$('#camNative').onclick=()=>{closeCamera();$('#fileRec').click()};
 
 /* views */
 function showView(name){
@@ -2073,7 +2132,7 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'&&!/nosw/.test(locat
   // From the Library only, or from anywhere if the old scripts didn't fit the new page.
   const had=!!navigator.serviceWorker.controller;let done=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||done)return;done=true;
-    const go=()=>{if(panes.some(p=>p.busy)||queue.cur||cam.stream||state.drawing||$('.sheet.on')||(!$('#lib').classList.contains('on')&&!window.SwingAIError))setTimeout(go,3000);else location.reload()};go()});
+    const go=()=>{if(panes.some(p=>p.busy)||queue.cur||camOpen()||free.reading||state.drawing||$('.sheet.on')||(!$('#lib').classList.contains('on')&&!window.SwingAIError))setTimeout(go,3000);else location.reload()};go()});
   navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 setGuide(state.guide);

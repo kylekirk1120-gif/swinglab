@@ -2,7 +2,8 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { frequentFaults, practiceStreak, monthReport, focusFault, faultResults } from '../js/history.js';
-import { createSwingWatcher } from '../js/live-swing.js';
+import { createSwingWatcher, createFramingGuide } from '../js/live-swing.js';
+import { checkFraming } from '../js/swing-analysis.js';
 import { PRO, proSwing, analyzePro } from './real-swing.mjs';
 
 let passed = 0, failed = 0;
@@ -66,6 +67,36 @@ for (const fps of [30, 12, 7]) test(`${fps} looks a second: a practice half swin
     }
     assert.ok(!seen.has('done'), `${name} ${lefty ? 'left' : 'right'}: counted as a swing`); assert.ok(seen.has('swinging'));
   }
+});
+for (const fps of [30, 7]) test(`${fps} looks a second: a golfer who keeps waggling the club is still recorded in time`, () => {
+  for (const name of PRO) for (const lefty of [false, true]) {
+    const s = proSwing(name, { lefty }), size = Math.hypot((s.frames[0].lm[11][0] - s.frames[0].lm[23][0]) * s.W, (s.frames[0].lm[11][1] - s.frames[0].lm[23][1]) * s.H); // about one torso, in pixels
+    const waggle = (t, lm) => t > 2 ? lm : lm.map((p, i) => i === 15 || i === 16 ? [p[0] + 0.17 * size / s.W * Math.sin(2 * Math.PI * 1.2 * t), p[1], p[2]] : p), w = watch(name, lefty, fps, { middle: waggle });
+    assert.ok(w.first('ready') <= w.swingStart, `${name}: ready at ${w.first('ready')}, swing starts ${w.swingStart}`); assert.equal(w.count('done'), 1);
+  }
+});
+test('which way to move is said from where the golfer stands', () => {
+  const say = (name, lefty, dx, turnedAway) => { const s = proSwing(name, { lefty }), lm = s.frames[0].lm.map(p => [p[0] + dx, ...p.slice(1)]); if (turnedAway) for (const [l, r] of [[11, 12], [23, 24]]) [lm[l], lm[r]] = [lm[r], lm[l]];
+    const cx = (lm[23][0] + lm[24][0]) / 2, tip = checkFraming(lm.map(p => [p[0] + (dx > 0 ? 0.85 : 0.15) - cx, ...p.slice(1)]), s.W, s.H).tips.find(t => /^Move (left|right|forward|back)$/.test(t.big) && !t.ok); return tip.big; };
+  for (const lefty of [false, true]) { // facing the phone, the left edge of the picture is on the golfer's right
+    assert.equal(say('iron_fo', lefty, -0.1), 'Move left'); assert.equal(say('iron_fo', lefty, 0.1), 'Move right'); assert.equal(say('iron_fo', lefty, -0.1, true), 'Move right');
+  }
+  assert.equal(say('iron_dtl', false, -0.1), 'Move forward'); assert.equal(say('iron_dtl', false, 0.1), 'Move back'); // from behind, a right-hander faces the right of the picture
+  assert.equal(say('iron_dtl', true, -0.1), 'Move back'); assert.equal(say('iron_dtl', true, 0.1), 'Move forward');
+  for (const name of PRO) for (const lefty of [false, true]) { // turned to the target after the swing: never a guess at the wrong way
+    const s = proSwing(name, { lefty }), end = s.frames[s.frames.length - 1].lm, cx = (end[23][0] + end[24][0]) / 2;
+    for (const at of [0.15, 0.85]) { const tip = checkFraming(end.map(p => [p[0] + at - cx, ...p.slice(1)]), s.W, s.H).tips.find(t => /^Move (over|left|right|forward|back)$/.test(t.big) && !t.ok); assert.equal(tip.big, 'Move over', `${name} at ${at}`); }
+  }
+});
+test('framing advice: says what is wrong, leaves time to move, says "in frame" once, then keeps quiet', () => {
+  const feet = { say: 'feet' }, side = { say: 'side' };
+  const check = (tips, wanted, every = 0.1) => { const next = createFramingGuide(), said = []; for (let t = 0; t < 20; t += every) { const { news } = next(t, tips(t)); if (news) said.push([t, news.say || news]); }
+    assert.deepEqual(said.map(x => x[1]), wanted.map(x => x[1])); said.forEach(([t], k) => assert.ok(Math.abs(t - wanted[k][0]) < 0.35, `${wanted[k][1]} said at ${t.toFixed(1)} s, wanted ${wanted[k][0]}`)); };
+  check(() => null, [[0.7, 'framed']]);
+  check(t => t < 9 ? feet : null, [[0.7, 'feet'], [6.8, 'feet'], [9.7, 'framed']]);
+  check(t => t < 2 ? feet : t < 5 ? side : null, [[0.7, 'feet'], [3.7, 'side'], [5.7, 'framed']]);
+  check(t => Math.round(t * 10) % 5 === 2 ? feet : null, [[0.7, 'framed']]); // one bad look in five is nothing to mention
+  for (const every of [0.45, 0.6, 0.8]) check(t => t < 4 ? feet : null, [[0.9, 'feet'], [5, 'framed']].map(([t, x]) => [Math.ceil((x === 'feet' ? 0.7 : 4.7) / every) * every, x]), every); // slow phones
 });
 test('someone standing at address who never swings is not recorded as a swing', () => {
   const s = proSwing('iron_fo'), next = createSwingWatcher(); let last; for (let t = 0; t < 12; t += 0.1) last = next(t, s.frames[0].lm, s.W, s.H); assert.equal(last, 'ready');

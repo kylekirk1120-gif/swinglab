@@ -32,7 +32,7 @@ function practiceHome(){
   const card=(attr,title,text)=>`<button class="pcard" ${attr}><b>${title}</b><small>${text}</small></button>`,past=rounds().slice(0,5);
   return `<div class="row" style="justify-content:space-between"><b class="ptitle">Practice</b><span class="hint">${state.hand==='left'?'Left':'Right'}-handed${streak?` · ${plural(streak,'day')} in a row`:''}</span></div>
     <div class="fix"><span class="lbl">Today</span>${today}</div>
-    <div class="pcards">${card('data-start="free"','Hands-free practice','Prop up the phone and swing. It records by itself, scores the swing and tells you the main fix out loud.')}
+    <div class="pcards">${card('data-start="free"','Hands-free practice','Prop up the phone and swing. It says out loud when you’re in frame, records by itself, scores the swing and tells you the main fix.')}
       ${card('data-go="focus"','Focus drill',`Pick one fault and do ${DRILL_SWINGS} swings on it. You hear after each ball whether you got it.`)}
       ${card('data-go="miss"','Fix a bad shot','Slicing? Hitting it fat? See which of your faults cause it, and how much.')}
       ${card('data-go="rhythm"','Rhythm trainer','Three beeps at the 3 : 1 pace good players use: back, top, strike.')}
@@ -63,7 +63,10 @@ function startFocusDrill(fault){fault&&/^tempo/.test(fault)?openPractice('rhythm
 
 /* ---- after a round ---- */
 function sessionPage(){
-  const list=rounds().find(l=>l[0].practice.id===practice.session);if(!list)return pageHead('Round')+'<p class="hint">These swings were deleted.</p>';
+  const list=rounds().find(l=>l[0].practice.id===practice.session),unread=state.recs.filter(r=>r.practice&&r.practice.id===practice.session&&!r.analysis);
+  const more=(free.reading===practice.session?'<p class="hint">Reading your last swing… It shows up here in a moment.</p>':'')+
+    unread.filter(r=>r.analysisError).map(r=>`<button class="pcard" data-open="${r.id}"><b>Saved, but it couldn’t be read</b><small>${esc(r.analysisError)}</small></button>`).join('');
+  if(!list)return pageHead('Round')+(more||`<p class="hint">These swings were ${unread.length?'saved, but not read yet. You find them in the Library':'deleted'}.</p>`);
   const p=list[0].practice,check=p.kind==='focus'&&checkOf(p.fault),results=check?SwingAI.faultResults(list,check):[],good=results.filter(x=>x.metric.status==='good').length;
   const before=check&&rounds().find(l=>l[0].created<list[0].created&&l[0].practice.fault===p.fault),was=before&&SwingAI.faultResults(before,check),wasGood=was&&was.filter(x=>x.metric.status==='good').length;
   const best=[...list].sort((a,b)=>b.analysis.score-a.analysis.score)[0],top=SwingAI.frequentFaults(list).slice(0,3);
@@ -72,7 +75,7 @@ function sessionPage(){
       <span class="hint">${was&&was.length?`Last time: ${wasGood} of ${was.length} good. `:''}Best swing ${best.analysis.score.toFixed(1)}.</span></div></div>
     ${check&&good<results.length?`<div class="fix"><span class="lbl">Keep going</span><p>${words(SwingAI.FAULTS[p.fault].fix)}</p>${picture(p.fault,state.hand)}</div>`:''}
     <div class="h2">Swing by swing</div>
-    ${list.map((r,k)=>{const m=check&&r.analysis.metrics.find(x=>x.id===check),it=r.analysis.issues[0];return `<button class="pcard line" data-open="${r.id}"><span class="mk ${m?m.status:scoreLevel(r.analysis.score)}">${m?MARK[m.status]:k+1}</span><b>${r.analysis.score.toFixed(1)}</b><small>${m?`${esc(m.display)} (goal ${esc(m.target)})`:it?esc(it.title):'Nothing major to fix'}</small></button>`}).join('')}
+    ${list.map((r,k)=>{const m=check&&r.analysis.metrics.find(x=>x.id===check),it=r.analysis.issues[0];return `<button class="pcard line" data-open="${r.id}"><span class="mk ${m?m.status:scoreLevel(r.analysis.score)}">${m?MARK[m.status]:k+1}</span><b>${r.analysis.score.toFixed(1)}</b><small>${m?`${esc(m.display)} (goal ${esc(m.target)})`:it?esc(it.title):'Nothing major to fix'}</small></button>`}).join('')}${more}
     ${!check&&top.length?`<div class="h2">What came up most</div>${top.map(f=>`<button class="pcard" data-go="fault" data-fault="${f.id}"><b>${esc(f.title)}</b><small>${f.seen} of ${f.of} swings</small></button>`).join('')}`:''}
     ${p.kind==='miss'?`<button class="primary big" data-go="miss" data-miss="${p.miss}">See what causes your ${esc(SwingAI.MISSES[p.miss].title.toLowerCase())}</button>`:`<button class="primary big" data-start="${p.kind}" ${p.fault?`data-fault="${p.fault}"`:''}>Go again</button>`}`;
 }

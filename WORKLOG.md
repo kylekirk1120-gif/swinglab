@@ -2,6 +2,73 @@
 
 Newest entry first. Old entries are never edited; corrections are added as new entries.
 
+## 2026-12-28 (night): Hands-free tells you what it sees, and the camera always closes
+
+**What you asked for.** Filming yourself hands-free was clunky. You couldn't tell if you were in frame or if a swing was captured, the buttons seemed dead, and the camera wouldn't close. You added that with the screen facing away from you, you need another way to know you're in frame.
+
+**How I read it.** The phone has to tell you everything out loud, because you often can't see the screen. The buttons and the X have to work whatever state the phone is in. No swing may disappear without a word.
+
+### Steps, in order
+1. **Looked for the cause by breaking the old version on purpose**, with a pretend camera showing a real golfer swinging at real speed. I found six ways it could get stuck:
+   - Tapping the red button that showed while hands-free was still loading left it half in both modes. The other buttons did nothing, and Finish threw the video away. This fits what you described best.
+   - The X waited for the phone to report "recording stopped". iPhones sometimes never send that report, and then the camera could not be closed.
+   - After the screen locked or another app opened, the camera stayed off without a message.
+   - The same when the phone took back the app's graphics memory: it "saw" nobody from then on.
+   - A recorder that didn't start gave no message.
+   - A swing that couldn't be read was deleted.
+2. **Closing no longer waits for anything** (`index.html`). The camera opens in the right mode from the first moment, and buttons that can't do anything are hidden or grayed out. All buttons are at least 48 pixels high (they were 32 to 37).
+3. **It recovers by itself** (`index.html`, `js/pose.js`): the camera and the body tracking start again after a lock, a call or another app. A recording that never reports its end is saved after 3 seconds.
+4. **It talks you into the frame** (`js/handsfree.js`, `js/live-swing.js`, `js/swing-analysis.js`): "Move away from the phone", "I can't see your feet", "Move to your left", and then "You're in frame." Every message is also a beep, big words and a colored edge.
+5. **It tells you about every swing:** "Recording", "Got it", then the result.
+6. **Swings are never thrown away.** One that can't be read is saved, and the round's summary says why (`js/practice.js`).
+7. **Raised the app's version number** (`sw.js`) so phones pick up the change.
+
+### The beeps
+| Beep | Meaning |
+|---|---|
+| One low | Something is wrong with the framing |
+| Two rising | You're in frame |
+| One long, high | Recording: swing when you're ready |
+| Two quick, high | Got it, the swing is caught |
+| One medium | The result |
+| Two falling | A problem: not recorded, or saved but not readable |
+
+### Decisions I made without asking
+- With the voice on, your music pauses while hands-free is open. That is the price of beeps that sound even when the iPhone is on silent. The spoken words may still need silent mode off.
+- The golfer can now be smaller in the picture. The old limit of 40% of its height was too strict: a tour pro's score didn't change at a quarter of that. The new limit is 25%.
+- Waggling the club no longer stops it from recording. It watches for steady hips instead of steady hands.
+- When it isn't sure which way you're facing, it says "Stand right in front of the phone" instead of guessing left or right.
+- Hands-free remembers whether you used the front or the back camera.
+- It watches again only after a swing has been read (about 5 seconds here), so wait for "Recording" before you swing.
+- Other breakdowns wait while the camera is open.
+
+### What went wrong, and how I fixed it
+- My first version was silent for several seconds at the start, because the first look through the camera freezes the app briefly and my own pause rule doubled that. Fixed.
+- Someone turned away from the camera got the wrong direction. Now it doesn't guess.
+- With the head cut off, the tracking sees nobody. "Come closer" was wrong advice there, so it now says to stand about ten feet away.
+- Locking the phone twice in one round counted as "can't record". Fixed.
+- Three of my tests were wrong themselves: places that weren't really out of frame, a pretend camera that slowed down along with the app, and a drawn figure the tracking can't read.
+
+### What I ran to check it, and the results
+- The faults above, one by one, old against new: the X closes in 0.1 to 0.4 seconds in every case, and no swing is lost any more.
+- Every button at four stages, on six screen sizes: all react, none is covered.
+- Standing in eight wrong or right places, two camera angles, right- and left-handed: the advice was right each time.
+- Whole rounds: a drill, Finish while a swing is being read, an unreadable swing, walking off and coming back, 27 seconds over the ball.
+- Slow phones: at 0.4 seconds a look the swing is still caught, but reading it takes about 30 seconds. It then says "Still reading".
+- One swing and Range session: both work, also when the phone never reports the end of a recording.
+- Automatic checks: 133 and 20 passed, 0 failed. Earlier tests on saving, naming, touch and phone layout: all passed. On a PC, every other page is identical to the published version.
+
+### Not tested
+- A real iPhone. Most likely one of the faults above is what you ran into, but I can't prove which one.
+- How loud the voice and beeps are from the ball, outside. I can't hear them.
+
+### How you can check it yourself
+1. Open SwingLab, wait a minute, close it and open it again to get the update.
+2. Turn silent mode off and the volume up. Tap Record, prop the phone up with the back camera toward you, and step back.
+3. Follow the voice until you hear "You're in frame". Set up, wait for "Recording", then swing.
+4. You should hear "Got it" within a few seconds after the swing, and then the result.
+5. Lock the phone halfway, unlock it, and check that the camera comes back. Then close it with the X.
+
 ## 2026-12-28 (evening): Fix lost changes, and ask for club and camera angle first
 
 **What you asked for.** You found where to change the name, but a pop-up said it couldn't save, "or like a blob or something". The club and camera angle you chose didn't show either. You want those to be the first choices, before the video breaks down.

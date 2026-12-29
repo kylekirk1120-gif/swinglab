@@ -4,17 +4,24 @@ import { analyzeFrames, PHASES, findSwings, closerLooks, ENGINE_VERSION } from '
 
 const WASM = new URL('../vendor/mediapipe/wasm', import.meta.url).href;
 const MODEL = new URL('../models/pose_landmarker_full.task', import.meta.url).href;
-let landmarkerP = null, ts = 0;
+let landmarkerP = null, tracker = null, ts = 0;
 
 function getLandmarker() {
   if (!landmarkerP) landmarkerP = (async () => {
     const fileset = await FilesetResolver.forVisionTasks(WASM);
-    const make = delegate => PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODEL, delegate },
-      runningMode: 'VIDEO', numPoses: 1,
-      minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.4
-    });
-    try { return await make('GPU'); } catch (e) { console.warn('GPU pose failed, using CPU', e); return await make('CPU'); }
+    const make = delegate => {
+      // A phone can take back an app's graphics memory when its screen goes dark or another app opens. From then on the tracker
+      // sees nobody, without any error. So forget it when that happens: whatever needs it next makes a new one.
+      const canvas = document.createElement('canvas');
+      canvas.addEventListener('webglcontextlost', () => { landmarkerP = tracker = null; });
+      return PoseLandmarker.createFromOptions(fileset, {
+        canvas, baseOptions: { modelAssetPath: MODEL, delegate },
+        runningMode: 'VIDEO', numPoses: 1,
+        minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.4
+      });
+    };
+    try { tracker = await make('GPU'); } catch (e) { console.warn('GPU pose failed, using CPU', e); tracker = await make('CPU'); }
+    return tracker;
   })().catch(e => { landmarkerP = null; throw e; });
   return landmarkerP;
 }
@@ -270,8 +277,14 @@ async function scanSessionNow(blob, opts) {
   }
 }
 
-/** Live camera frames: returns landmarks for the current frame of a playing <video> (or null). */
-export async function liveTracker() {
-  const lm = await getLandmarker();
-  return v => { if (!v.videoWidth || v.readyState < 2) return null; ts += 40; const r = lm.detectForVideo(v, ts); const p = r && r.landmarks && r.landmarks[0]; return p ? p.map(q => [q.x, q.y, q.visibility ?? 1]) : null; };
+/** One look at a playing <video>: the landmarks of the person in it, null when nobody is there, or undefined when it can't look right now
+ *  (a recorded swing is being read, or the tracker was lost and is being made again). */
+function look(v) {
+  if (!tracker) { getLandmarker().catch(() => {}); return undefined; }
+  if (busy || !v.videoWidth || v.readyState < 2) return undefined;
+  let r; ts += 40;
+  try { r = tracker.detectForVideo(v, ts); } catch (e) { console.warn('live tracking', e); landmarkerP = tracker = null; return undefined; } // broken: the next look makes a new one
+  const p = r && r.landmarks && r.landmarks[0]; return p ? p.map(q => [q.x, q.y, q.visibility ?? 1]) : null;
 }
+/** For the live camera: loads the tracker, then hands back the function that looks. */
+export async function liveTracker() { await getLandmarker(); return look; }

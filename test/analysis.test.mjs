@@ -213,8 +213,8 @@ test('feet cut off / no room above head / too small / nobody', () => {
   const shift = dy => lm.map(l => [l[0], l[1] + dy, l[2]]);
   assert.match(checkFraming(shift(0.12), 1000, 1000).tips.find(t => !t.ok).text, /Feet/);
   assert.ok(checkFraming(shift(-0.25), 1000, 1000).tips.some(t => !t.ok && /above your head/.test(t.text)));
-  const small = lm.map(l => [0.5 + (l[0] - 0.5) * 0.4, 0.5 + (l[1] - 0.5) * 0.4, l[2]]);
-  assert.ok(checkFraming(small, 1000, 1000).tips.some(t => !t.ok && /closer/.test(t.text)));
+  const shrunk = k => lm.map(l => [0.5 + (l[0] - 0.5) * k, 0.5 + (l[1] - 0.5) * k, l[2]]);
+  assert.equal(checkFraming(shrunk(0.4), 1000, 1000).ok, true); assert.ok(checkFraming(shrunk(0.2), 1000, 1000).tips.some(t => !t.ok && /closer/.test(t.text)));
   assert.equal(checkFraming(null).ok, false);
 });
 

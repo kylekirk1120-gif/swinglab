@@ -48,8 +48,10 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .card .pt{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.78);border:2px solid var(--c);border-radius:99px;padding:1px 9px;font-weight:700;font-size:14px}
 .card .fav{position:absolute;right:4px;top:4px;background:none;border:0;padding:4px 8px;font-size:22px;line-height:1;color:#fff;text-shadow:0 1px 4px #000}
 .card .fav.on{background:none;color:#ffd400}
-.card .meta{padding:8px 10px 4px}
-.card .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .meta{padding:2px 10px 4px}
+.card .t{display:flex;justify-content:space-between;gap:6px;width:100%;padding:6px 0 4px;border:0;background:none;font-weight:600;text-align:left}
+.card .t span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.card .t::after{content:'✎';color:var(--muted);font-weight:400}
 .card .sub{font-size:12px;color:var(--muted)}
 .card .acts{display:flex;gap:6px;padding:6px 10px 10px}
 .card .acts button{padding:4px 10px;font-size:12px}
@@ -106,7 +108,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #work:not(.compare) .pane:nth-child(2){display:none}
 .pane-head{display:flex;gap:6px;padding:6px;background:var(--panel)}
 .pane-head select{flex:1;min-width:0}
-.pane-head button{padding:4px 8px}
+.pane-head button{padding:4px 12px;font-size:16px}
 .stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
 .wrap{position:relative;flex:none}
 .wrap video{display:block;width:100%;height:100%;background:#000}
@@ -245,6 +247,9 @@ details.tips ul{margin:6px 0;padding-left:18px;color:var(--muted);font-size:13px
 .sheet .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;width:min(420px,100%);display:flex;flex-direction:column;gap:10px}
 .sheet .box button{text-align:left;padding:10px 12px}
 .sheet .box button small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+#nameSheet{align-items:flex-start;padding-top:14vh} /* high up, clear of a phone's keyboard */
+#nameSheet button{flex:1;text-align:center}
+#nameBox{font-size:16px;padding:10px} /* an iPhone zooms in on anything smaller */
 .banner{margin:0 16px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;display:flex;flex-direction:column;gap:6px}
 .banner[hidden]{display:none}
 
@@ -423,7 +428,7 @@ a.btn{display:inline-block;color:var(--text);background:var(--panel2);border:1px
       </div>
       <div class="tabbody" id="reportTab"></div>
       <div class="tabbody" id="infoTab" hidden>
-      <label class="f">Title<input id="dTitle"></label>
+      <label class="f">Name<input id="dTitle"></label>
       <label class="f">Club<select id="dClub"></select></label>
       <label class="f">Camera view<select id="dView">
         <option value="">—</option><option>Down the line</option><option>Face on</option><option>Other</option>
@@ -472,6 +477,11 @@ a.btn{display:inline-block;color:var(--text);background:var(--panel2);border:1px
 </div></div>
 <input type="file" id="fileRestore" hidden>
 
+<div class="sheet" id="nameSheet"><form class="box">
+  <label class="f">Name this swing<input id="nameBox" autocomplete="off" enterkeyhint="done"></label>
+  <div class="row"><button type="button" id="nameCancel">Cancel</button><button class="primary">Save</button></div>
+</form></div>
+
 <div class="sheet" id="pickSheet"><div class="box" style="width:min(560px,100%)">
   <b id="pickTitle">Finding the swing in this clip…</b>
   <div class="bar" id="pickBarWrap"><i id="pickBar"></i></div>
@@ -501,7 +511,7 @@ a.btn{display:inline-block;color:var(--text);background:var(--panel2);border:1px
 <template id="paneTpl">
   <div class="pane">
     <div class="pane-head">
-      <select class="pick"></select>
+      <select class="pick"></select><button class="nameBtn" title="Change this swing's name" aria-label="Change this swing's name">✎</button>
     </div>
     <div class="stage">
       <div class="wrap"><video playsinline muted preload="auto" loop></video><canvas class="pic"></canvas><canvas class="draw"></canvas></div>
@@ -645,7 +655,7 @@ async function importFiles(files,opts={}){
   }
   renderLibrary();refreshPicks();
   if(bad.length)toast(`Saved, but this browser couldn't decode: ${bad.join(', ')}. iPhone tip: Settings → Camera → Formats → Most Compatible.`,9000);
-  else toast(`Imported ${added.length} swing${added.length>1?'s':''}.`);
+  else toast(added.length>1?`Imported ${added.length} swings. Tap a name to change it.`:'Imported 1 swing.',5000);
   if(added.length===1&&!bad.length){
     openSwing(added[0],'analyze');
     // Straight from camera to report: start the breakdown automatically (it can be cancelled).
@@ -733,6 +743,7 @@ class Pane{
     v.addEventListener('loadeddata',()=>{if(this.needProbe){this.needProbe=false;this.autoProbe()}});
     v.addEventListener('error',()=>{if(this.rec&&v.getAttribute('src')){this.emptyEl.textContent="This browser can't play this video's format.";this.emptyEl.hidden=false}});
     this.pick.addEventListener('change',()=>{const r=state.recs.find(x=>x.id===this.pick.value);r?this.load(r):this.unload()});
+    $('.nameBtn',el).onclick=()=>this.rec?nameSwing(this.rec):toast('Choose a swing first.');
     $('.spd',el).onclick=e=>{const b=e.target.closest('button');if(!b)return;const r=+b.dataset.r;
       state.speed=r;localStorage.setItem('speed',r);panes.forEach(x=>x.setSpeed(r))};
     this.setSpeed(state.speed);
@@ -1576,7 +1587,7 @@ function renderLibrary(){
   $('#grid').innerHTML=list.length?list.map(r=>`
     <div class="card" data-id="${r.id}">
       <div class="th${r.flip?' turned':''}" style="${r.thumb?`background-image:url(${r.thumb})`:''}">${r.analysis&&r.analysis.score!=null?`<span class="pt ${scoreLevel(r.analysis.score)}" title="Swing score out of 10">${r.analysis.score.toFixed(1)}</span>`:''}<button class="fav ${r.favorite?'on':''}" data-act="favorite" aria-pressed="${!!r.favorite}" title="Favorite">${r.favorite?'★':'☆'}</button><span class="dur">${fmtDur(r.duration)}</span></div>
-      <div class="meta"><div class="t">${esc(r.title)}</div>
+      <div class="meta"><button class="t" data-act="name" title="Change the name"><span>${esc(r.title)}</span></button>
         <div class="sub">${r.isModel?'<span class="badge model">★ Model</span>':''}${r.sessionId&&!r.builtIn?'<span class="badge">Range</span>':''}${r.club?`<span class="badge">${esc(r.club)}</span>`:''}${r.view?`<span class="badge">${esc(r.view)}</span>`:''}${niceDate(r.created)}</div>
         ${r.analysis?(r.analysis.issues.length?`<div class="sub"><span class="badge bad">Fix first: ${esc(r.analysis.issues[0].title)}</span></div>`:'<div class="sub"><span class="badge ok">✓ Nothing major flagged</span></div>'):''}</div>
       <div class="acts"><button class="primary" data-act="analyze">${r.analysis?'Report':'Open'}</button><button data-act="compare">Compare</button><span style="flex:1"></span><button class="danger" data-act="delete" title="Delete">✕</button></div>
@@ -1593,8 +1604,19 @@ $('#grid').addEventListener('click',async e=>{
     await deleteSwing(rec);renderLibrary();refreshPicks();return;
   }
   if(act==='favorite'){rec.favorite=!rec.favorite;save(rec);renderLibrary();return}
+  if(act==='name'){nameSwing(rec);return}
   openSwing(rec,act);
 });
+let naming;
+function nameSwing(rec){naming=rec;$('#nameSheet').classList.add('on');const box=$('#nameBox');box.value=rec.title;box.focus();box.select()}
+function closeNaming(){$('#nameSheet').classList.remove('on');$('#nameBox').blur()}
+$('#nameCancel').onclick=closeNaming;
+$('#nameSheet form').onsubmit=e=>{
+  e.preventDefault();closeNaming();
+  const name=$('#nameBox').value.trim();if(!name)return;
+  naming.title=name;save(naming);refreshPicks();renderLibrary();
+  if(state.active&&state.active.rec===naming)$('#dTitle').value=name;
+};
 $('#favFilter').onclick=e=>{const on=state.onlyFavorites=!state.onlyFavorites,b=e.currentTarget;b.classList.toggle('on',on);b.textContent=on?'★':'☆';b.setAttribute('aria-pressed',on);renderLibrary()};
 $('#search').addEventListener('input',renderLibrary);
 $('#clubFilter').addEventListener('change',renderLibrary);
@@ -1705,7 +1727,7 @@ async function importSession(blob,opts={}){
     await DB.put(rec);state.recs.push(rec);recs.push(rec);
   }
   renderLibrary();refreshPicks();
-  toast(`Found ${recs.length} swing${recs.length>1?'s':''}. Breaking them down one by one…`,5000);
+  toast(`Found ${recs.length} swing${recs.length>1?'s':''}. Tap a name to change it. Breaking them down one by one…`,6000);
   queue.add(recs);
 }
 const lib=$('#lib');

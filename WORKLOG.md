@@ -2,6 +2,35 @@
 
 Newest entry first. Old entries are never edited; corrections are added as new entries.
 
+## 2026-12-28: Name a swing after importing it
+
+**What you asked for.** You uploaded two swings taken back to back, split them, and can't tell them apart. Is there a way to name swings after they are imported?
+
+**How I read it.** Make naming a swing quick and easy to find, and make sure names can tell two swings apart. The app already had a name box, but it was hidden under "Notes & settings".
+
+### Steps, in order
+1. **Found why the two looked the same**, by recreating both ways it can happen. Two clips imported separately get the same name when they carry the same date and time. One video split by the app's "Range session" gets names ending in "#1" and "#2", but the end of the name was cut off.
+2. **Names now show in full** on the Library cards, on up to two lines (`index.html`). The cut-off was my mistake: the narrower cards from the last update caused it.
+3. **Tap a name in the Library to change it** (`index.html`). A small pencil marks it. A panel opens with the old name selected, so typing replaces it.
+4. **The same pencil sits next to the name above each video** in Analyze and Compare (`index.html`), so you can watch a swing and name it right there.
+5. **The message after an import** now says "Tap a name to change it" when there are several swings (`index.html`).
+6. **Raised the app's version number** (`sw.js`) so phones pick up the change.
+
+### Decisions I made without asking
+- Tapping a name now opens the naming panel instead of the swing. Tapping the picture or "Report" still opens the swing.
+- A blank name keeps the old one.
+- The box called "Title" under "Notes & settings" is now called "Name", because it is the same thing.
+- I did not make the app number same-named swings by itself, because you didn't ask for that.
+
+### What went wrong, and how I fixed it
+- Two test runs failed because my test server turned connections away when two browsers loaded at once. I made it hold more connections, and both runs then passed. The app was not involved.
+
+### What I ran to check it, and the results
+- Automatic checks: 132 passed and 16 passed, 0 failed.
+- Naming, with real taps and typing in a throwaway browser at iPhone size: 14 of 14 passed. They cover saving, cancelling, a blank name, odd characters, a very long name, the Library refreshing while you type, reopening the app, Analyze, Compare, and importing two clips.
+- The touch tests from the last update: 16 of 16 still pass.
+- PC compared with the published version: only the names, the card height and the width of the swing lists changed. Videos, buttons and the report are where they were.
+
 ## 2026-12-27 (late night): Published the phone layout
 
 **What you asked for.** "Yes, when making the updates go ahead and publish them."

@@ -2,6 +2,59 @@
 
 Newest entry first. Old entries are never edited; corrections are added as new entries.
 
+## 2026-12-28 (late night): Shoulder and hip turn, read better or not graded at all
+
+**What you asked for.** The app said your shoulders turned about 47°, then only 12° on a slow-motion video, with your hips at 3°. You thought it wasn't picking up your turn, and wondered if the lighting or something else was to blame. You shared the first video.
+
+**How I read it.** Find out why the turn reads too low. Fix it if the app is at fault, and say so plainly if it's the filming.
+
+**What I found.** You were right. By eye, the turn in your video is a full one. The app read it wrong.
+
+### Steps, in order
+1. **Measured your video the way the app does.** I got the same kind of number: 37° to 46°, and 44° in the app itself.
+2. **Looked for the cause.** The tracker (the part that finds your joints in each picture) also has to guess which shoulder is nearer the camera. Near the top one shoulder is hidden, and that guess goes wrong. Proof: the same swing, mirrored, can give a completely different number (78° and 8° for one golfer).
+3. **Checked other golfers**, so I wouldn't tune this to one video: 15 free clips, yours, and the tour pro. I judged each by eye. The old way was more than 20° off on 8 of 20 swings, almost always too low.
+4. **Changed how the shoulder turn is read** (`js/checks.js`). It now uses how much of the shoulder line still points at the camera, at its largest on the way back. The old way read it at one moment, often just as the tracker lost a shoulder.
+5. **It no longer grades a number it can't trust** (`js/checks.js`, `js/swing-analysis.js`). The turn is then left out of the score, and a note under the score says why.
+6. **Hip turn** comes from the same guess, so it's only graded when the shoulders could be followed (`js/checks.js`).
+7. **Practice** (`js/handsfree.js`) used to say "Move the phone" whenever a check was missing. Now it only says that when the angle really is wrong.
+8. **Raised the version numbers** (`js/swing-analysis.js`, `sw.js`). Swings you already saved are measured again when you open the app. You don't have to import them again.
+
+### Tried, and not used because it didn't help
+- Brighter pictures, more contrast, zooming in, tilting, looking at each picture fresh, and the tracker's second guess at depth.
+- Slow motion isn't the cause: the tour pro's clips are slow motion too, and read fine.
+- Poor light isn't the main cause. Darkening five other clips changed the number by 2° to 16°. Dark long sleeves lowered it on two of three.
+
+### Decisions I made without asking
+- A full turn (75° or more) counts. A shorter one only counts if your shoulders also look about as wide in the picture as that turn would make them.
+- Under 45° never counts. Nobody gets their hands to the top on so little turn.
+- A hip number more than 70° behind the shoulders never counts either.
+- The price: some turns that really are short will be "not graded". In my test about half were. I chose that over blaming a good turn.
+- Leaving out a check costs no points, so some scores go up a little.
+
+### What went wrong, and how I fixed it
+- My first limit was too strict. It would have thrown out 14 of 20 moments partway back, where golfers really had turned only about 55°. I loosened it.
+- Trying it in the real app showed an indoor clip still blamed for a "37°" turn. That is why the 45° rule exists.
+- Two of my tests used a drawn golfer that no real person could match. I made it realistic.
+- One new test passed even without the rule it was meant to check. I fixed it, then removed each rule in turn and saw a test fail every time.
+
+### What I ran to check it, and the results
+- **32 readings of 16 swings** (each as filmed and mirrored), old against new: the turn was blamed 24 times before and 6 times now. The 6 roughly fit what I see in the pictures. 12 are "not graded".
+- **In the real app, 11 of those swings plus two slowed down:** a short shoulder turn was blamed 7 times before and 2 times now. One of the two is about right. The other, an old dark clip, still reads too low (55°, and I'd say 75°). Two more clips couldn't be read at all, before or after.
+- **Your video:** before 44° and 21°, both marked as faults. Now neither is graded, and the note says why.
+- **Tour pro:** 93° to 106°, right- and left-handed. The same swings with half the turn read 48° to 57° and are marked as short.
+- **Automatic checks:** 136 and 20 passed, 0 failed.
+
+### Not tested
+- Your slow-motion video. I haven't seen it. A slowed-down copy of the first one gave the same answer.
+- A film of someone whose turn really is short. I only simulated that.
+- A real iPhone.
+
+### How you can check it yourself
+1. Open SwingLab, wait a minute, close it and open it again to get the update.
+2. Open the two swings that said 47° and 12°. The false "Short shoulder turn" should be gone from the first one. If the second still shows a number, compare it with what you see at the top.
+3. Film one swing in short sleeves with more light, down the line, and see if you get a number.
+
 ## 2026-12-28 (night): Hands-free tells you what it sees, and the camera always closes
 
 **What you asked for.** Filming yourself hands-free was clunky. You couldn't tell if you were in frame or if a swing was captured, the buttons seemed dead, and the camera wouldn't close. You added that with the screen facing away from you, you need another way to know you're in frame.
@@ -57,6 +110,11 @@ Newest entry first. Old entries are never edited; corrections are added as new e
 - Slow phones: at 0.4 seconds a look the swing is still caught, but reading it takes about 30 seconds. It then says "Still reading".
 - One swing and Range session: both work, also when the phone never reports the end of a recording.
 - Automatic checks: 133 and 20 passed, 0 failed. Earlier tests on saving, naming, touch and phone layout: all passed. On a PC, every other page is identical to the published version.
+
+### What I saw on the live site after publishing
+- The new version was live after 38 seconds, and all the app's files there match mine.
+- An update from the version before kept the swings, their names and videos.
+- Hands-free worked start to finish, with and without a connection. The X closed the camera in 0.1 seconds, and the swing was still there after reopening.
 
 ### Not tested
 - A real iPhone. Most likely one of the faults above is what you ran into, but I can't prove which one.

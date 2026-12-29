@@ -109,7 +109,7 @@ async function keepSwing(blob,handsUp){
   catch(e){console.warn('hands-free',e.message);rec.analysisError=e.message||String(e);save(rec);if(here())cue('unread',{small:`${saved}. ${rec.analysisError}`})}
   free.reading=null;renderLibrary();refreshPicks();if($('#practice').classList.contains('on'))renderPractice();
   if(!rec.analysis||!here())return;
-  if(!verdict(rec).unseen)free.swings.push(rec); // filmed from the wrong angle: saved, but it doesn't use up a ball of the drill
+  if(!verdict(rec).unseen)free.swings.push(rec); // what the drill is about couldn't be seen: saved, but it doesn't use up a ball of the drill
   showFreeResult(rec);
   if(goal&&free.swings.length>=goal){free.state='over';setTimeout(()=>{if(here())endHandsFree()},6000)}
 }
@@ -119,8 +119,8 @@ const camOpen=()=>$('#cam').classList.contains('on');
 function verdict(rec){
   const a=rec.analysis,{kind,fault}=free.drill;
   if(kind==='focus'){
-    const m=a.metrics.find(x=>x.id===checkOf(fault)),need=SwingAI.CHECKS[checkOf(fault)].view;
-    if(!m)return {unseen:true,status:'warn',big:'?',title:need?`Move the phone: this needs the ${viewName(need).toLowerCase()} angle`:'Couldn’t see that part of the swing',say:need?`I can't see that from here. Film ${viewName(need).toLowerCase()}.`:'I could not see that part.'};
+    const m=a.metrics.find(x=>x.id===checkOf(fault)),need=SwingAI.CHECKS[checkOf(fault)].view,wrongAngle=need&&need!==a.view;
+    if(!m)return {unseen:true,status:'warn',big:'?',title:wrongAngle?`Move the phone: this needs the ${viewName(need).toLowerCase()} angle`:'Couldn’t see that part of the swing',say:wrongAngle?`I can't see that from here. Film ${viewName(need).toLowerCase()}.`:'I could not see that part.'};
     if(m.status==='good')return {status:'good',big:'✓',title:plain(m,a),note:m.display,say:'Good one.'};
     return {status:m.status,big:String(m.score),title:m.status==='warn'?'Close. '+plain(m,a):plain(m,a),note:`You: ${m.display}. Goal: ${m.target}.`,say:m.status==='warn'?'Close.':`Not yet. ${plain(m,a)}.`};
   }

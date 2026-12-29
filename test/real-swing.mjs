@@ -22,7 +22,7 @@ export function otherSide(swing) {
   const PAIRS = [[1, 4], [2, 5], [3, 6], [7, 8], ...Array.from({ length: 11 }, (_, k) => [9 + 2 * k, 10 + 2 * k]), [31, 32]];
   return { ...swing, frames: swing.frames.map(f => {
     const lm = [...f.lm]; for (const [l, r] of PAIRS) [lm[l], lm[r]] = [lm[r], lm[l]];
-    return { ...f, lm, turn: f.turn.map(d => 180 - d) };
+    return { ...f, lm, turn: f.turn.map(d => turnBetween(0, 180 - d)) };
   }) };
 }
 export const analyzePro = (s, view = 'auto') => analyzeFrames(s.frames, s.W, s.H, view, { club: s.club });
@@ -37,12 +37,16 @@ export function withFault(swing, [, position, change]) {
   // Right-hander: the target is screen-right from the front, and the ball is screen-right from behind. Left-hander: the reverse.
   const dir = a.seenAs === 'left' ? -1 : 1, toBody = p => [(p[0] * W - hip[0]) * dir / L, (p[1] * H - hip[1]) / L, p[2]];
   const start = first.lm.map(toBody);
+  // Someone who turns too little or too much does so all the way back, not only at the top.
+  const golfer = { ...sidesOf(a.seenAs), start }, turnsBy = [1, 1]; change(start.map(p => [...p]), 1, { ...golfer, turnBy: (which, by) => { turnsBy[which] = by; }, since: 0 });
   const frames = swing.frames.map(f => {
     const k = f.t <= peak ? (peak === before ? 1 : Math.max(0, (f.t - before) / (peak - before))) : position === 'finish' ? 1 : Math.max(0, 1 - (f.t - peak) / (after - peak || 1));
-    if (!k) return f;
-    const pts = f.lm.map(toBody), turn = [...f.turn];
-    const turnBy = (which, by) => { turn[which] = first.turn[which] + turnBetween(first.turn[which], turn[which]) * by; };
-    change(pts, k, { ...sidesOf(a.seenAs), start, turnBy, since: (f.t - peak) / (a.phases.impact - a.phases.top) });
+    const turnK = f.t < first.t ? 0 : f.t <= peak ? 1 : k, turn = f.turn.map((h, which) => turnsBy[which] === 1 ? h : first.turn[which] + turnBetween(first.turn[which], h) * (1 + (turnsBy[which] - 1) * turnK));
+    const pts = f.lm.map(toBody);
+    if (k) change(pts, k, { ...golfer, turnBy() {}, since: (f.t - peak) / (a.phases.impact - a.phases.top) });
+    if (turnsBy[0] !== 1) { // the pictures overdo how narrow the shoulders look; on a real golfer the width follows from the turn
+      const middle = (pts[11][0] + pts[12][0]) / 2, half = 0.34 * Math.cos(turn[0] * Math.PI / 180) * dir; pts[11][0] = middle + half; pts[12][0] = middle - half;
+    }
     return { t: f.t, turn, lm: pts.map(p => [(p[0] * dir * L + hip[0]) / W, (p[1] * L + hip[1]) / H, p[2]]) };
   });
   return { ...swing, frames };

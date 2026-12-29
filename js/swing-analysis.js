@@ -9,7 +9,7 @@ import { sided } from './faults.js';
 export { LM, jointAngle };
 
 // Bump when measurements or thresholds change: stored swings are re-scored from their saved tracking data.
-export const ENGINE_VERSION = 5;
+export const ENGINE_VERSION = 6;
 
 export const PHASES = [
   { id: 'address', label: 'Address' },
@@ -249,6 +249,7 @@ export function analyzeFrames(frames, W, H, view = 'auto', opts = {}) {
   const otherView = v.confident && useView !== v.view ? v.view : ''; // the golfer picked one angle, the video clearly shows the other
   if (!v.confident && view === 'auto') warnings.push('Camera angle was hard to tell — check the view below is right.');
   if (ph.idx.impact - ph.idx.top < 4) warnings.push('Few frames were captured in the downswing; impact timing is approximate. Slow-motion video helps.');
+  if (useView === 'dtl' && S.turn.every(Boolean) && !metrics.some(m => m.id === 'shoulderTurn')) warnings.push('Your shoulder and hip turn aren’t graded this time. The tracker lost sight of a shoulder near the top, so the numbers would be guesses. Short sleeves and more light can help.');
   if (ph.cutStart) warnings.push('The clip starts after the club is already moving, so tempo can’t be measured. Leave a second before the swing.');
   return { engine: ENGINE_VERSION, view: useView, autoView: v.view, otherView, viewRatio: v.ratio, handed, seenAs: ph.seenAs, trailDir: D.trailDir, handChoice: opts.hand || '', mirrored: !!opts.mirrored, club: opts.club || '', phases: ph.times, idx: ph.idx,
     metrics: metrics.map(m => inWords(m, handed)), issues: diagnose(metrics).map(i => inWords(i, handed)), score: postureScore(metrics), rhythm: rhythmOf(ph), warnings };

@@ -1,6 +1,7 @@
 // Run: node test/analysis.test.mjs
 import assert from 'node:assert/strict';
 import { analyzeFrames, compareSwings, ghostPose, findSwings, closerLooks, checkFraming, clipSpeedWarning, ENGINE_VERSION, matchTime, handPath } from '../js/swing-analysis.js';
+import { turnBetween } from '../js/geometry.js';
 import { makeSwing } from './synth.mjs';
 
 let pass = 0, fail = 0;
@@ -344,6 +345,24 @@ test('rhythm: parts add up and slow motion is recognised', () => {
 test('shoulder and hip turn at the top are about 100° and 45° for the pro', () => {
   for (const name of ['iron_dtl', 'drv_dtl']) for (const [, lefty] of HANDS) { const a = analyzePro(proSwing(name, { lefty })); near(metric(a, 'shoulderTurn').value, 100, 15, 'shoulders'); near(metric(a, 'hipTurn').value, 44, 12, 'hips'); }
 });
+/** The tracker loses a shoulder between two moments: the shoulder line goes narrow and seems to have turned only this many degrees. */
+const loseShoulder = (s, from, to, seems = 40, width = 0.6) => { const first = analyzePro(s).phases.address, start = s.frames.find(f => f.t >= first).turn[0];
+  return { ...s, frames: s.frames.map(f => { if (f.t < from || f.t > to) return f; const lm = f.lm.map(p => [...p]), middle = (lm[11][0] + lm[12][0]) / 2;
+    for (const k of [11, 12]) lm[k][0] = middle + (lm[k][0] - middle) * width; return { ...f, lm, turn: [start + Math.sign(turnBetween(start, f.turn[0])) * seems, f.turn[1]] }; }) }; };
+test('a shoulder lost just as the downswing starts does not shorten the turn', () => {
+  for (const name of ['iron_dtl', 'drv_dtl']) for (const [hand, lefty] of HANDS) { const s = proSwing(name, { lefty }), { top, impact } = analyzePro(s).phases, a = analyzePro(loseShoulder(s, top - 0.02, impact));
+    near(metric(a, 'shoulderTurn').value, 100, 15, `${name} ${hand}`); assert.ok(!a.issues.some(i => i.id === 'shortTurn')); }
+});
+test('a shoulder lost all through the top: the turn is not graded, no fault is made up, and the report says why', () => {
+  for (const name of ['iron_dtl', 'drv_dtl']) for (const [hand, lefty] of HANDS) { const s = proSwing(name, { lefty }), { takeaway, impact } = analyzePro(s).phases;
+    for (const [seems, width] of [[40, 0.6], [12, 0.45]]) { const a = analyzePro(loseShoulder(s, takeaway, impact, seems, width)), what = `${name} ${hand}, seems ${seems}°`;
+      assert.equal(metric(a, 'shoulderTurn'), undefined, what); assert.equal(metric(a, 'hipTurn'), undefined, what); assert.ok(a.warnings.some(w => /turn aren’t graded/.test(w)), what); } }
+  for (const name of PRO) assert.ok(!analyzePro(proSwing(name)).warnings.some(w => /turn aren’t graded/.test(w)), name);
+});
+test('hips that seem to stay put under a full shoulder turn are a bad reading, not a fault', () => {
+  for (const [hand, lefty] of HANDS) { const s = proSwing('drv_dtl', { lefty }), a = analyzePro({ ...s, frames: s.frames.map(f => ({ ...f, turn: [f.turn[0], s.frames[0].turn[1]] })) });
+    assert.ok(metric(a, 'shoulderTurn').value > 85, hand); assert.equal(metric(a, 'hipTurn'), undefined, hand); assert.ok(!a.issues.some(i => i.id === 'hipsLocked'), hand); }
+});
 
 console.log('Left-handers are analyzed as filmed');
 test('a left-handed swing is read as left-handed, never flipped, and the video points are left untouched', () => {
@@ -368,7 +387,7 @@ test('words follow the golfer: the lead arm is the left arm for a righty and the
 });
 
 console.log('Filmed from the other side: the target side, or behind the golfer\'s back');
-const values = a => a.metrics.map(m => [m.id, m.value]), flagged = a => a.issues.map(i => i.id);
+const values = a => a.metrics.map(m => [m.id, +m.value.toFixed(6)]), flagged = a => a.issues.map(i => i.id);
 test('the hand is still read right (also at an ordinary frame rate), and the same swing gets the same numbers', () => {
   for (const name of PRO) for (const [hand, lefty] of HANDS) for (const [every, from] of [[1, 0], [3, 0], [3, 1], [3, 2]]) {
     const s = proSwing(name, { lefty, every, from }), usual = analyzePro(s), other = analyzePro(otherSide(s)), what = `${name} ${hand} 1/${every}+${from}`;

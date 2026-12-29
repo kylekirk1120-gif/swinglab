@@ -1,7 +1,7 @@
 // Every check SwingLab makes: what is measured, at which position, from which camera view, and the goal.
 // range = [needs-work limit, goal from, goal to, needs-work limit]; null means open-ended on that side.
 // low / high = the fault (see faults.js) when the number is under / over the goal.
-import { dist, median, medianNear, deg, jointAngle, turnBetween, sidesOf, clamp } from './geometry.js';
+import { LM, dist, median, medianNear, deg, jointAngle, turnBetween, sidesOf, clamp } from './geometry.js';
 import { FAULTS } from './faults.js';
 
 const pct = v => `${Math.round(v * 100)}%`;
@@ -40,12 +40,6 @@ function golfer(S, idx, D) {
       const k = idx[pos], ks = [k - 2, k - 1, k, k + 1, k + 2].filter(j => j >= 0 && j < S.n);
       if (Math.min(...ks.map(j => Math.min(S.vis[j][lead.el], S.vis[j][lead.wr]))) < 0.5) return null;
       return median(ks.map(j => jointAngle(P[j][lead.sh], P[j][lead.el], P[j][lead.wr])));
-    },
-    /** Turn of the shoulders (0) or hips (1) from address, in degrees. Needs the tracker's 3-D points. */
-    turn(pos, which) {
-      if (!S.turn[A] || !S.turn[idx[pos]]) return null;
-      const start = g.setup(j => S.turn[j] ? S.turn[j][which] : 0);
-      return Math.abs(g.at(pos, j => S.turn[j] ? turnBetween(start, S.turn[j][which]) : 0));
     }
   };
   g.stance = Math.max(g.setup(j => Math.abs(P[j][lead.an][0] - P[j][trail.an][0])), 0.3 * L);
@@ -54,6 +48,41 @@ function golfer(S, idx, D) {
 
 const ofStance = (v, toward, away) => Math.abs(v) < 0.01 ? 'steady' : `${pct(Math.abs(v))} of stance ${v > 0 ? toward : away}`;
 const ofTorso = (v, plus, minus, none = 'steady') => Math.abs(v) < 0.01 ? none : `${pct(Math.abs(v))} of torso ${v > 0 ? plus : minus}`;
+
+const SHOULDERS = 0.68; // from one shoulder joint to the other, in torso lengths
+const FULL_TURN = 75;   // degrees of shoulder turn the goal starts at
+const LEAST_TURN = 45;  // nobody gets their hands to the top with less
+
+/** The line across the shoulders in one frame, filmed from behind. width: how much of its length shows in the picture (1 = all of it).
+ *  round: how far it has come round, in degrees (0 = pointing at the camera, about as at address; 90 = lying across the picture). */
+function shoulderLine({ S, P, L }, j, headingAtAddress) {
+  const width = Math.abs(P[j][LM.lSh][0] - P[j][LM.rSh][0]) / (SHOULDERS * L), heading = S.turn[j][0];
+  const stillToCamera = width * Math.abs(Math.tan(heading * Math.PI / 180)) * Math.sign(heading * headingAtAddress);
+  return { width, round: deg(Math.acos(clamp(stillToCamera, -1, 1))) };
+}
+
+/** Largest shoulder turn on the way back, in degrees from address; null when the tracker lost a shoulder and nobody can tell.
+ *  Near the top a shoulder is often hidden, and then the tracker reads too little turn, not too much (checked by eye on 18 swings).
+ *  So a full turn counts, but a short one only if the shoulders also look about as wide in the picture as that turn would make them. */
+function shoulderTurn(g) {
+  const { S, D, lead, idx } = g;
+  if (!S.turn.every(Boolean)) return null; // recorded before the app kept the 3-D points
+  const start = g.setup(j => S.turn[j][0]), line = (j, part) => medianNear(S.n, j, 1, k => shoulderLine(g, k, start)[part]);
+  let most = idx.backswing;
+  for (let j = most; j <= idx.top; j++) if (line(j, 'round') > line(most, 'round')) most = j;
+  const roundAtAddress = (90 - Math.abs(start)) * (lead.sh === LM.lSh ? D.ballDir : -D.ballDir), round = line(most, 'round'), turn = round - roundAtAddress;
+  const widthOff = Math.abs(line(most, 'width') - Math.sin(round * Math.PI / 180));
+  return turn < LEAST_TURN || widthOff > (turn < FULL_TURN ? 0.15 : 0.6) ? null : turn;
+}
+
+/** Hip turn from address to the top, in degrees. It comes from the same 3-D points, so it only counts when the shoulders could be followed,
+ *  and not when it is so far behind them that nobody could twist like that. */
+function hipTurn(g) {
+  const shoulders = shoulderTurn(g);
+  if (shoulders == null) return null;
+  const start = g.setup(j => g.S.turn[j][1]), hips = Math.abs(g.at('top', j => turnBetween(start, g.S.turn[j][1])));
+  return shoulders - hips > 70 ? null : hips;
+}
 
 /** How much farther out toward the ball the hands come down than they went up, at the same heights. */
 function handPathGap(g) {
@@ -146,9 +175,9 @@ export const CHECKS = {
   postureTop: { view: LINE, phase: 'top', label: 'Spine angle at the top', unit: 'deg', high: 'standUpTop',
     range: () => [null, null, 6, 12], measure: g => g.setup(g.bend) - g.at('top', g.bend), show: (v, g) => `${Math.round(g.setup(g.bend))}° → ${Math.round(g.at('top', g.bend))}°`, goal: () => 'within 6° of address' },
   shoulderTurn: { view: LINE, phase: 'top', label: 'Shoulder turn at the top', unit: 'deg', low: 'shortTurn',
-    range: () => [55, 75, null, null], measure: g => g.turn('top', 0), show: degrees, goal: () => '75°+ (tour players: about 90°)' },
+    range: () => [55, FULL_TURN, null, null], measure: shoulderTurn, show: degrees, goal: () => '75°+ (tour players: about 90°)' },
   hipTurn: { view: LINE, phase: 'top', label: 'Hip turn at the top', unit: 'deg', low: 'hipsLocked', high: 'hipsOverturn',
-    range: () => [14, 25, 62, 75], measure: g => g.turn('top', 1), show: degrees, goal: () => '25–62° (tour players: about 45°)' },
+    range: () => [14, 25, 62, 75], measure: hipTurn, show: degrees, goal: () => '25–62° (tour players: about 45°)' },
   trailKneeTop: { view: LINE, phase: 'top', label: 'Trail knee flex at the top', unit: 'deg', high: 'kneeStraightTop',
     range: () => [null, null, 20, 30], measure: g => g.at('top', g.knee(g.trail)) - g.setup(g.knee(g.trail)),
     show: v => v < 3 ? 'kept its flex' : `straightened ${Math.round(v)}°`, goal: () => 'keeps most of its flex' },

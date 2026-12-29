@@ -1,6 +1,6 @@
 // Run: node test/analysis.test.mjs
 import assert from 'node:assert/strict';
-import { analyzeFrames, compareSwings, ghostPose, findSwings, closerLooks, checkFraming, clipSpeedWarning, ENGINE_VERSION, matchTime, handPath } from '../js/swing-analysis.js';
+import { analyzeFrames, compareSwings, ghostPose, quickLooks, findSwings, closerLooks, checkFraming, clipSpeedWarning, ENGINE_VERSION, matchTime, handPath } from '../js/swing-analysis.js';
 import { turnBetween } from '../js/geometry.js';
 import { makeSwing } from './synth.mjs';
 
@@ -112,6 +112,14 @@ test('hands lost by the tracker (stuck at chest height) → clear error instead 
   const s = makeSwing({ view: 'dtl' }); const r = (k => () => (k = (k * 9301 + 49297) % 233280) / 233280)(5);
   for (const f of s.frames) for (const w of [15, 16]) f.lm[w] = [0.55 + r() * 0.05, 0.33 + r() * 0.06, 0.4];
   const a = analyzeFrames(s.frames, s.W, s.H); assert.ok(a.error, `expected an error, got ${JSON.stringify(a.phases)}`);
+});
+test('hands that stay a little high at the strike, and are farthest out just before it → the swing is still read', () => {
+  const s = makeSwing({ view: 'dtl' }), { impact } = s.truth;
+  for (const f of s.frames) for (const w of [15, 16]) {
+    f.lm[w][1] -= 0.21 * Math.min(1, Math.max(0, 0.4 - Math.abs(f.t - impact)) / 0.15);
+    if (Math.abs(f.t - impact + 0.1) < 0.02) f.lm[w][0] += 0.06;
+  }
+  const a = analyzeFrames(s.frames, s.W, s.H); assert.equal(a.error, undefined, a.error); near(a.phases.impact, impact, 0.06, 'impact');
 });
 test('one wrist hidden (low confidence, wrong spot) → uses the visible wrist', () => {
   const s = makeSwing({}); for (const f of s.frames) f.lm[15] = [0.5, 0.3, 0.05];
@@ -245,8 +253,11 @@ console.log('Pro clip speed');
 test('normal clip: no speed warning; analysis stamped with engine version', () => {
   const { a } = run({}); assert.equal(clipSpeedWarning(a), null); assert.equal(a.engine, ENGINE_VERSION);
 });
-test('slow-motion that starts at the top (downswing slowed 4x) is flagged', () => {
-  const { a } = run({ back: 0.9, down: 1.2 }); assert.match(clipSpeedWarning(a) || '', /speed seems to change/);
+test('slow-motion that starts at the top (downswing slowed 4x, or 8x as iPhones do) is still read, and flagged', () => {
+  for (const down of [1.2, 2.4]) {
+    const { s, a } = run({ back: 0.9, down }); assert.equal(a.error, undefined, a.error); near(a.phases.impact, s.truth.impact, 0.35, 'impact');
+    assert.match(clipSpeedWarning(a) || '', /speed seems to change/);
+  }
 });
 test('uniform slow motion (everything 4x slower) is not flagged', () => {
   const { a } = run({ back: 3.6, down: 1.2 }); assert.equal(clipSpeedWarning(a), null);
@@ -334,6 +345,16 @@ for (const walkOff of [false, true]) test(`range session of real swings at real 
       const a = analyzeFrames(cut, r.W, r.H, 'auto'); assert.equal(a.error, undefined, `${what} swing ${k + 1}: ${a.error}`); near(a.phases.impact, s.impact, 0.04, `${what} breakdown ${k + 1} impact`);
       assert.ok(a.score >= 9, `${what} swing ${k + 1}: ${a.score} ${a.issues.map(i => i.id)}`);
     });
+  }
+});
+test('one swing at real speed in a long phone video: the strike is found, not the walk back to the phone', () => {
+  for (const [hand, lefty] of HANDS) for (const name of ['iron_dtl', 'drv_dtl', 'iron_fo', 'drv_fo']) for (const shift of [0, 0.02, 0.04, 0.06, 0.08, 0.13, 0.21, 0.3]) {
+    // 30 seconds over the ball, the swing, the club comes down, and then the hands go up to the phone.
+    const r = rangeSession([name, name], lefty, false), [s, next] = r.shots, up = r.look(s.impact - 0.25).lm, lead = 30 - s.from, length = next.from + lead + 2;
+    const look = t => t - lead < next.from ? r.look(Math.max(s.from, t - lead)).lm : next.first.lm.map((p, i) => p.map((c, j) => c + (up[i][j] - c) * Math.min(1, t - lead - next.from)));
+    const see = t => ({ t, lm: look(t) }), quick = quickLooks(shift, length).map(see), closer = closerLooks(quick, r.W, r.H).map(see);
+    const a = analyzeFrames([...quick, ...closer], r.W, r.H), what = `${hand} ${name} shift ${shift}`;
+    assert.equal(a.error, undefined, `${what}: ${a.error}`); near(a.phases.impact, s.impact + lead, 0.12, `${what} impact`);
   }
 });
 test('a clip that starts mid-takeaway says so and leaves tempo out', () => {

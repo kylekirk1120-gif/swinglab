@@ -2,6 +2,76 @@
 
 Newest entry first. Old entries are never edited; corrections are added as new entries.
 
+## 2026-12-28 (last one tonight): iPhone videos now play on your computer, and long videos are read better
+
+**What you asked for.** You wanted to use SwingLab on your computer to get me some results, but it wasn't playing the videos you added.
+
+**How I read it.** Make videos filmed on your iPhone work in SwingLab on this computer, without you having to change anything on the phone.
+
+**What was wrong.** iPhones film in a format called HEVC. The browsers on this computer can play its sound but not its picture. SwingLab didn't notice. It opened a black picture, then said "This video couldn't be read" and not why. It isn't your videos: some laptops are sold with this format switched off.
+
+### Steps, in order
+1. **Checked the two videos you had added** (their format only). Both were iPhone HEVC. A test clip in the same format failed the same way in Edge and Chrome.
+2. **Wrote a small program that runs SwingLab on this computer** (`SwingLab.pyw`). When you add a video the browser can't show, the program makes a copy it can show. The video never leaves this computer.
+3. **Put a SwingLab icon on your desktop** (`set-up.ps1`, `swinglab.ico`). The same script puts the converter in place. It is ffmpeg, a free video tool that one of your other apps already had, so nothing was downloaded. It stays on this computer and isn't published.
+4. **Taught the app to check each video first** (`index.html`). If it can't be shown, the app has it converted, or tells you to use the desktop icon. It no longer saves a blank swing.
+5. **Ran your two videos through it.** That turned up two more problems, fixed in steps 6 and 7.
+6. **Sound.** Newer iPhones save a second, "spatial" sound track that the converter can't read. In your shorter video it came first, so converting failed. It now uses the normal sound (`SwingLab.pyw`).
+7. **Long videos.** Your 29-second video converted fine but got a nonsense breakdown (score 3, shoulders 186°). The app had graded you lowering the club and walking back to the phone. In a long video, its quick first scan looked only about four times a second and skipped past the real swing. Two changes fix that, on your phone too (`js/pose.js`, `js/swing-analysis.js`):
+   - It looks ten times a second, then more closely wherever the hands moved fast. (After 40 seconds of video the looks get further apart.)
+   - A good swing is no longer refused because the hands seem a hair too high at the strike.
+8. **Small things.** `Start SwingLab.cmd` now does the same as the icon. The version number went up (`sw.js`). Outside this project, the setting Claude uses to preview SwingLab now starts the new program too (`launch.json`).
+
+### Decisions I made without asking
+- SwingLab on this computer keeps its own library. It doesn't share swings with your phone or with the website.
+- iPhone "HDR" colours are turned into normal ones in the copy. Left alone, they look washed out on a normal screen.
+- The closer look applies to short videos too, because a very fast swing can slip through there as well. Swings you already saved don't change unless you run their breakdown again.
+- To test the fix, I copied your two videos out of the browser's storage on this computer. I looked at the numbers, not the pictures, and erased the copies afterwards.
+
+### What went wrong, and how I fixed it
+- My first test clip had no sound, so it failed differently from yours. A clip with sound showed the black picture you were seeing.
+- The long-video fix took several tries. I tested each on 16 swings by other golfers, with 20 seconds of standing put in front. The version you had got 9 right.
+  - A closer look where the hands moved fast: 13.
+  - The search that range sessions use: 14, but it broke a slow-motion video that used to be right.
+  - Ten looks a second: stopped early, because it had missed 5 of the first 14.
+  - Ten looks a second plus the closer look: 13. The other change in step 7 brought it to 14, and that's what I kept.
+- I also tried three extra rules against nonsense readings. Two didn't help a single video. The third threw out any swing where coming down takes much longer than going back. It helped one video, but it would have refused good iPhone clips where the slow motion starts at the top of the swing. I left all three out, and added a test with that kind of clip.
+
+### What I ran to check it, and the results
+- **The real program, in Edge and Chrome,** with clips made to match iPhone videos. Each good clip was converted and got a breakdown. The three single clips also played, the right way up.
+
+  | What I added | Result |
+  |---|---|
+  | A 7-second clip | converted in about 2 seconds, score 7.9 |
+  | A clip with 240 pictures a second (iPhone slow motion) | converted in about 15 seconds, score 8.3 |
+  | A range session with 3 swings | all 3 found, scores 8.5, 8.9 and 8.4 |
+  | A pro clip to compare with | converted and ready to compare |
+  | A broken file | a message, and nothing saved |
+- **Your two videos.** Both play and get a sensible breakdown. The long one took about 10 seconds to convert.
+- **The website.** It turns an iPhone clip away with the new message, and saves and sends nothing.
+- **Finding the swing,** in 44 test videos where I know the right moment:
+
+  | Videos of other golfers | Right before | Right now |
+  |---|---|---|
+  | 16 short clips | 13 | 14 |
+  | The same 16, after 20 seconds of standing | 9 | 14 |
+  | 12 in slow motion | 9 | 11 |
+
+  Of the 5 it still misses, 2 get a message instead of a breakdown. The other 3 are one difficult clip in its three versions, where it puts the strike about a quarter of a second late.
+- **The desktop icon.** It opened SwingLab in about 2 seconds. Opening it again just opens another window.
+- **Slow motion that starts partway through the swing,** as iPhones often save it. I made such clips from the slow-motion videos' body points. The new version read as many or more of them right than the old one, wherever the slow part started.
+- **Automatic tests.** All 163 passed. I also broke the converter and the new reading steps on purpose, one at a time, 7 ways in all. A test caught each one.
+
+### Not tested
+- This version on a real iPhone.
+- Videos from other phones, or saved by other apps.
+- Swings brought over in a phone backup. Only videos you add are converted, so those still won't show their picture on this computer.
+
+### How you can check it yourself
+1. Double-click the SwingLab icon on your desktop.
+2. Choose **Import video** and pick a video from your iPhone. It says it's converting, asks for the club and camera angle, and then breaks the swing down.
+3. On your phone, open a swing you saved from a long video and tap **Run the breakdown again**.
+
 ## 2026-12-28 (late night): Shoulder and hip turn, read better or not graded at all
 
 **What you asked for.** The app said your shoulders turned about 47°, then only 12° on a slow-motion video, with your hips at 3°. You thought it wasn't picking up your turn, and wondered if the lighting or something else was to blame. You shared the first video.

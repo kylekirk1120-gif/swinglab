@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/analysis.test.mjs && node test/history.test.mjs"
+    "test": "node test/analysis.test.mjs && node test/history.test.mjs && node test/convert.test.mjs"
   }
 }

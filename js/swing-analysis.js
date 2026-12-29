@@ -127,7 +127,7 @@ function findAddress(S, high) {
 }
 
 /** Impact, from the hands' path: seen from the front they are at their lowest; seen from behind they also reach
- *  their farthest point out toward the ball. (Checked against frame-by-frame video of a tour pro.) */
+ *  their farthest point out toward the ball. (Checked against frame-by-frame video of a tour pro.) Also gives the lowest point itself. */
 function findImpact(S, top, iDown, address) {
   const { n, t, hands, hip, L } = S;
   const height = i => handHeight(S, i);
@@ -138,12 +138,12 @@ function findImpact(S, top, iDown, address) {
   }
   let lowest = Math.min(top + 1, n - 1);
   for (let i = lowest; i <= end; i++) if (height(i) < height(lowest)) lowest = i;
-  if (detectView(S, address).view === 'faceon') return lowest;
+  if (detectView(S, address).view === 'faceon') return { impact: lowest, lowest };
   const ballDir = Math.sign(hands[address][0] - hip[address][0]) || 1;
   const reach = i => (hands[i][0] - hip[i][0]) * ballDir / L;
   let farthest = lowest;
   for (let i = top + 1; i <= end && (i <= lowest || height(i) < height(lowest) + 0.15); i++) if (reach(i) > reach(farthest)) farthest = i;
-  return nearestIdx(S, (t[lowest] + t[farthest]) / 2);
+  return { impact: nearestIdx(S, (t[lowest] + t[farthest]) / 2), lowest };
 }
 
 function phasesFrom(S, iDown) {
@@ -162,9 +162,9 @@ function phasesFrom(S, iDown) {
   while (arrive > 0 && atTheTop(arrive - 1)) arrive--;
 
   const { address, cutStart } = findAddress(S, high);
-  const impact = findImpact(S, top, iDown, address);
+  const { impact, lowest } = findImpact(S, top, iDown, address);
   // Sanity check: at address and impact a golfer's hands are always down near the belt. If not, tracking lost the hands.
-  if (height(address) > HANDS_DOWN || height(impact) > HANDS_DOWN)
+  if (height(address) > HANDS_DOWN || height(lowest) > HANDS_DOWN)
     return { error: "Couldn't follow your hands clearly through the swing, so the positions would be guesses. Make sure your hands and club aren't hidden behind your body, or try the other camera angle." };
 
   const firstWhere = (a, b, fn, fb) => { for (let i = a; i <= b; i++) if (fn(i)) return i; return fb; };
@@ -185,6 +185,14 @@ function phasesFrom(S, iDown) {
   for (let k = 1; k < order.length; k++) idx[order[k]] = Math.max(idx[order[k]], idx[order[k - 1]]);
   const times = {}; for (const k in idx) times[k] = t[idx[k]];
   return { idx, times, pause: t[top] - t[Math.max(arrive, backswing)], cutStart, seenAs };
+}
+
+/** When to look for the swing in a video: ten times a second, as a downswing takes about a quarter of a second. With fewer looks, a long video's scan
+ *  skips past the strike and takes walking back to the phone for the swing. (After 40 seconds of video the looks do get further apart.) */
+export function quickLooks(from, to) {
+  const step = Math.max(0.1, (to - from) / 400), times = [];
+  for (let t = from; t < to; t += step) times.push(t);
+  return times;
 }
 
 const otherHand = hand => hand === 'left' ? 'right' : 'left';

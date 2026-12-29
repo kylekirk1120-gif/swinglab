@@ -673,7 +673,8 @@ function probeVideo(blob,at){
     const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';
     const u=URL.createObjectURL(blob);let done=false;
     const fin=thumb=>{if(done)return;done=true;
-      const out={thumb,duration:isFinite(v.duration)?v.duration:0,w:v.videoWidth,h:v.videoHeight};
+      const out={thumb,duration:isFinite(v.duration)?v.duration:0,w:v.videoWidth,h:v.videoHeight,
+        unplayable:!!v.error||(v.readyState>0&&!v.videoWidth)}; // a browser may play the sound of a video whose picture it can't show
       URL.revokeObjectURL(u);v.removeAttribute('src');v.load();res(out)};
     const want=()=>at!=null?Math.min(at,(v.duration||at+1)-0.05):Math.min(0.5,(v.duration||1)/2);
     v.onloadedmetadata=()=>{v.currentTime=v.duration===Infinity?1e101:want()};
@@ -685,6 +686,17 @@ function probeVideo(blob,at){
     }catch(e){fin(null)}};
     v.onerror=()=>fin(null);setTimeout(()=>fin(null),10000);v.src=u;
   });
+}
+/** The video itself if this browser can show it, or else a copy that it can. PCs often can't play what iPhones film (a format called HEVC), so SwingLab.pyw, the program behind the desktop icon, makes the copy. If neither works it says so and gives null. */
+async function playable(file){
+  if(!(await probeVideo(file)).unplayable)return file;
+  if(location.hostname!=='localhost'){toast(`This browser can't play ${file.name}. On your PC, open SwingLab from its desktop icon instead: it converts iPhone videos for you.`,15000);return null}
+  toast(`Converting ${file.name} so this computer can play it…`,36e5);
+  try{
+    const r=await fetch('convert',{method:'POST',body:file});if(!r.ok)throw new Error('the converter answered '+r.status);
+    const copy=new File([await r.blob()],file.name,{type:'video/mp4',lastModified:file.lastModified});
+    $('#toast').classList.remove('show');return copy;
+  }catch(e){console.warn('convert',e);toast(`Couldn't convert ${file.name}. Close SwingLab, open it again from its desktop icon, and try once more.`,15000);return null}
 }
 function niceDate(ts){return new Date(ts).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
 /** No two swings share a name: a second "7 iron" becomes "7 iron #2". In the app's own dated names the number goes up front, where a narrow list still shows it. */
@@ -720,16 +732,15 @@ async function importFiles(files,opts={}){
   if(!files.length){toast('No video files found.');return}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   toast(`Importing ${files.length} video${files.length>1?'s':''}…`,60000);
-  const added=[];const bad=[];
+  const added=[];
   for(const f of files){
-    const rec=await addSwing(f,opts);
-    if(!rec.thumb&&!rec.duration)bad.push(f.name);
-    added.push(rec);
+    const file=opts.recorded?f:await playable(f); // a recording exists nowhere else, so it is always kept
+    if(file)added.push(await addSwing(file,opts));
   }
   renderLibrary();refreshPicks();
-  if(bad.length)toast(`Saved, but this browser couldn't decode: ${bad.join(', ')}. iPhone tip: Settings → Camera → Formats → Most Compatible.`,9000);
-  else if(!added.some(r=>r.unsaved))$('#toast').classList.remove('show'); // the next panel would be under it
-  const single=added.length===1&&!bad.length;if(single)openSwing(added[0],'analyze');
+  const all=added.length===files.length;
+  if(all&&!added.some(r=>r.unsaved))$('#toast').classList.remove('show'); // the next panel would be under it
+  const single=all&&added.length===1;if(single)openSwing(added[0],'analyze');
   if(state.autoBreakdown!==false)single?startBreakdown(panes[0]):breakDownAll(added.filter(r=>r.duration));
   return added;
 }
@@ -811,7 +822,9 @@ class Pane{
     v.addEventListener('durationchange',()=>{if(this.fixingDur&&isFinite(v.duration)){this.fixingDur=false;v.currentTime=this.c0}});
     for(const ev of ['loadeddata','seeked','pause'])v.addEventListener(ev,()=>this.paint(true));
     v.addEventListener('loadeddata',()=>{if(this.needProbe){this.needProbe=false;this.autoProbe()}});
-    v.addEventListener('error',()=>{if(this.rec&&v.getAttribute('src')){this.emptyEl.textContent="This browser can't play this video's format.";this.emptyEl.hidden=false}});
+    const noPicture=()=>{if(this.rec&&v.getAttribute('src')){this.emptyEl.textContent="This browser can't play this video's format.";this.emptyEl.hidden=false}};
+    v.addEventListener('error',noPicture);
+    v.addEventListener('loadedmetadata',()=>{if(!v.videoWidth)noPicture()}); // only the sound could be played
     this.pick.addEventListener('change',()=>{const r=state.recs.find(x=>x.id===this.pick.value);r?this.load(r):this.unload()});
     $('.nameBtn',el).onclick=()=>this.rec?nameSwing(this.rec):toast('Choose a swing first.');
     $('.spd',el).onclick=e=>{const b=e.target.closest('button');if(!b)return;const r=+b.dataset.r;
@@ -1748,6 +1761,7 @@ $('#fileModel').addEventListener('change',e=>{const f=e.target.files[0];e.target
 let pickAbort=null;
 async function importModel(file){
   if(!window.SwingAI){importFiles([file],{isModel:true,club:''});return}
+  file=await playable(file);if(!file)return;
   const sh=$('#pickSheet');sh.classList.add('on');$('#pickTitle').textContent='Finding the swing in this clip…';
   $('#pickGrid').innerHTML='';$('#pickHint').textContent='';$('#pickWhole').hidden=true;$('#pickBarWrap').hidden=false;$('#pickBar').style.width='0';
   const ac=pickAbort=new AbortController();
@@ -1818,6 +1832,7 @@ $('#fileRestore').addEventListener('change',async e=>{const f=e.target.files[0];
 /* range session: keep the long video once, find each swing in it, cut it into swing records, then break them all down */
 async function importSession(file,opts={}){
   if(!window.SwingAI){toast(loadingText());return}
+  if(!opts.recorded)file=await playable(file);if(!file)return;
   showView('lib');
   const sid=uid(),created=file.lastModified||Date.now();
   const sess={id:sid,blob:file,created};
@@ -2057,7 +2072,7 @@ function importRecording(video){
   const range=cam.mode==='range';closeCamera();
   if(!video.size){toast("The phone didn't record anything. Try again, or film with its own camera app and import the video.",8000);return}
   const file=new File([video],`video_${Date.now()}.${video.type.includes('mp4')?'mp4':'webm'}`,{type:video.type,lastModified:Date.now()});
-  range?importSession(file,{recorded:true}):importFiles([file]);
+  range?importSession(file,{recorded:true}):importFiles([file],{recorded:true});
 }
 /** Close the camera. The screen goes away first and nothing here waits for the phone, so this works whatever state the camera is in. */
 function closeCamera(){

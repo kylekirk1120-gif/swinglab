@@ -1,6 +1,6 @@
 // Runs MediaPipe Pose over a swing video, on the device, and hands the landmarks to the analysis engine.
 import { PoseLandmarker, FilesetResolver } from '../vendor/mediapipe/vision_bundle.mjs';
-import { analyzeFrames, PHASES, findSwings, closerLooks, ENGINE_VERSION } from './swing-analysis.js';
+import { analyzeFrames, PHASES, quickLooks, findSwings, closerLooks, ENGINE_VERSION } from './swing-analysis.js';
 
 const WASM = new URL('../vendor/mediapipe/wasm', import.meta.url).href;
 const MODEL = new URL('../models/pose_landmarker_full.task', import.meta.url).href;
@@ -135,12 +135,13 @@ async function analyzeSwingNow(blob, opts) {
     };
     const list = () => [...frames.values()].filter(f => f && f.lm).sort((a, b) => a.t - b.t);
 
-    // Pass 1: quick scan of the whole clip to find the swing.
-    const coarseStep = Math.max(0.1, (dur - c0) / 120);
-    const coarse = []; for (let t = c0; t < dur; t += coarseStep) coarse.push(t);
+    // Pass 1: quick scan of the whole clip to find the swing, and a closer look wherever the hands moved fast.
+    const coarse = quickLooks(c0, dur);
     total = coarse.length;
-    for (const [k, t] of coarse.entries()) { await sample(t, k % 2 === 0); progress(0.05 + 0.35 * done / total, 'Finding your swing…'); }
+    const keep = Math.max(2, Math.ceil(total / 60)); // enough pictures of the rest of the video
+    for (const [k, t] of coarse.entries()) { await sample(t, k % keep === 0); progress(0.05 + 0.35 * done / total, 'Finding your swing…'); }
     if (list().length < 5) throw new Error('No golfer found in this video. Make sure your whole body is in frame.');
+    for (const t of closerLooks(list(), W, H)) await sample(t, true);
 
     // Pass 2: every frame (up to a limit) through the swing itself.
     const rough = analyzeFrames(list(), W, H);
